@@ -341,16 +341,17 @@ textarea.inp{height:auto;min-height:76px;padding:9px 10px;resize:vertical;line-h
 .diagram-image-placeholder{display:flex;align-items:center;justify-content:center;min-height:160px;padding:18px;text-align:center;color:var(--ink3);font-size:12px}
 @media(max-width:739px){.diagram-frame svg{width:720px;max-width:none}}
 .diagram-summary{font-size:11.5px;color:var(--ink3);line-height:1.5;padding:8px 12px 0;margin:0;flex:1}
+.diagram-products{display:flex;justify-content:center;margin-top:7px;font-family:var(--m);font-size:10px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .diagram-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 12px 11px}
 .diagram-actions .btn{height:29px;padding:0 9px;font-size:11.5px}
-.diagram-actions .btn-d, .diagram-view-actions .btn-d{margin-left:auto}
+.diagram-actions .btn-d{margin-left:auto}
 .diagram-view-body{display:flex;flex-direction:column;gap:12px}
 .diagram-view-frame{background:#F7FAFA;border:1px solid var(--line2);border-radius:var(--r);padding:8px;overflow:auto;max-height:68vh}
 .diagram-view-frame svg{display:block;width:100%;height:auto}
 .diagram-view-frame img{display:block;width:100%;height:auto;border-radius:var(--r)}
-.diagram-view-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--ink3);font-size:12px}
+.diagram-view-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;color:var(--ink3);font-size:12px}
 .diagram-view-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
-.diagram-prod{margin-left:auto;font-family:var(--m);font-size:10px;color:var(--ink3)}
+.diagram-view-actions .btn-d{margin-left:auto}
 .diagram-tag{font-size:10px;color:var(--teal);font-family:var(--m);letter-spacing:.05em}
 .reply-grid{display:grid;gap:10px;grid-template-columns:1fr}
 @media(min-width:980px){.reply-grid{grid-template-columns:repeat(2,1fr)}}
@@ -3944,11 +3945,11 @@ function kbDiagramCard(d){
       '<span class="badge b-idle">'+esc(badge)+'</span></div>'+
     '<div class="diagram-frame" data-diagram="'+esc(d.id)+'"'+(d.custom?' data-image="1"':'')+'>'+placeholder+'</div>'+
     '<p class="diagram-summary">'+esc(d.summary)+'</p>'+
+    '<div class="diagram-products">'+esc(prods)+'</div>'+
     '<div class="diagram-actions">'+
       '<button class="btn" data-act="viewDiagram" data-id="'+esc(d.id)+'">View</button>'+
       '<button class="btn btn-p" data-act="copyDiagram" data-id="'+esc(d.id)+'">Copy PNG</button>'+
       '<button class="btn" data-act="downloadDiagram" data-id="'+esc(d.id)+'">Download PNG</button>'+
-      '<span class="diagram-prod">'+esc(prods)+'</span>'+
       del+
     '</div></div>';
 }
