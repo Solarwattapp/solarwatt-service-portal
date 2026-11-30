@@ -206,6 +206,7 @@ input,select,textarea{font:inherit;color:inherit}
 .modal-back{position:fixed;inset:0;z-index:70;background:rgba(12,26,34,.42);display:flex;align-items:flex-end;justify-content:center}
 @media(min-width:768px){.modal-back{align-items:center;padding:24px}}
 .modal{background:#fff;width:100%;max-width:660px;max-height:94vh;display:flex;flex-direction:column;border-radius:10px 10px 0 0;box-shadow:0 30px 70px -24px rgba(0,0,0,.45);overflow:hidden}
+.modal.wide{max-width:980px}
 @media(min-width:768px){.modal{border-radius:8px;max-height:88vh}}
 .m-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 15px;border-bottom:1px solid var(--line2);flex:none}
 .m-head h2{font-size:15px}
@@ -342,6 +343,12 @@ textarea.inp{height:auto;min-height:76px;padding:9px 10px;resize:vertical;line-h
 .diagram-summary{font-size:11.5px;color:var(--ink3);line-height:1.5;padding:8px 12px 0;margin:0;flex:1}
 .diagram-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 12px 11px}
 .diagram-actions .btn{height:29px;padding:0 9px;font-size:11.5px}
+.diagram-view-body{display:flex;flex-direction:column;gap:12px}
+.diagram-view-frame{background:#F7FAFA;border:1px solid var(--line2);border-radius:var(--r);padding:8px;overflow:auto;max-height:68vh}
+.diagram-view-frame svg{display:block;width:100%;height:auto}
+.diagram-view-frame img{display:block;width:100%;height:auto;border-radius:var(--r)}
+.diagram-view-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:var(--ink3);font-size:12px}
+.diagram-view-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .diagram-prod{margin-left:auto;font-family:var(--m);font-size:10px;color:var(--ink3)}
 .diagram-tag{font-size:10px;color:var(--teal);font-family:var(--m);letter-spacing:.05em}
 .reply-grid{display:grid;gap:10px;grid-template-columns:1fr}
@@ -1518,6 +1525,36 @@ async function downloadDiagramImage(id){
   try{ saveDiagramBlob(await diagramBlob(rec), rec); toast('Diagram downloaded'); }
   catch(err){ toast('Could not render that diagram — try again from the Diagrams tab.'); }
 }
+function openDiagramViewer(id){
+  const d=kbDiagram(id);
+  if(!d){ toast('That diagram is not on screen — open the Diagrams tab and try again.'); return; }
+  const prods=d.products.map(p=>kbDiagProductLabel(p)).join(' · ');
+  const frame=d.custom? '<div class="diagram-image-placeholder">Loading custom diagram…</div>' : diagramSvg(d.id);
+  const del=d.custom? '<button class="btn btn-d" data-act="delDiagram" data-id="'+esc(d.id)+'">Delete</button>':'';
+  modal(d.title,
+    '<div class="diagram-view-body">'+
+      '<div class="diagram-view-frame" data-view-diagram="'+esc(d.id)+'">'+frame+'</div>'+
+      '<div class="diagram-view-meta"><span>'+esc(d.tag)+'</span><span>·</span><span>'+esc(prods)+'</span></div>'+
+      '<p class="diagram-summary">'+esc(d.summary||'No summary entered.')+'</p>'+
+      '<div class="diagram-view-actions">'+del+
+        '<button class="btn btn-p" data-act="copyDiagram" data-id="'+esc(d.id)+'">Copy PNG</button>'+
+        '<button class="btn" data-act="downloadDiagram" data-id="'+esc(d.id)+'">Download PNG</button>'+
+      '</div>'+
+    '</div>',
+    {wide:true, focus:false}
+  );
+  if(d.custom){
+    idbGet('diag:'+d.id, IDB_DIAGRAMS).then(blob=>{
+      const frame=document.querySelector('[data-view-diagram="'+CSS.escape(d.id)+'"]');
+      if(!blob){ if(frame) frame.innerHTML='<div class="diagram-image-placeholder">The image is not in this browser any more. Add the diagram again.</div>'; return; }
+      const url=URL.createObjectURL(blob);
+      if(frame) frame.innerHTML='<img src="'+url+'" alt="'+esc(d.title)+'">';
+    }).catch(()=>{
+      const frame=document.querySelector('[data-view-diagram="'+CSS.escape(d.id)+'"]');
+      if(frame) frame.innerHTML='<div class="diagram-image-placeholder">Could not load this custom diagram.</div>';
+    });
+  }
+}
 function alarmCopyText(a, c){
   const lines=['SOLARWATT AU service — alarm code',''];
   if(c){
@@ -2361,7 +2398,7 @@ function modal(title, bodyHTML, opts){
   const root=$('#modal-root');
   root.innerHTML=
     '<div class="modal-back" data-backdrop="1">'+
-      '<div class="modal" role="dialog" aria-modal="true" aria-label="'+esc(title)+'">'+
+      '<div class="modal'+(opts.wide?' wide':'')+'" role="dialog" aria-modal="true" aria-label="'+esc(title)+'">'+
         '<div class="m-head"><h2>'+esc(title)+'</h2>'+
           '<button class="btn btn-g btn-ico" data-act="closeModal" aria-label="Close">'+
             '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.9"></path></svg>'+
@@ -3898,13 +3935,14 @@ function kbDiagramCard(d){
   const prods=d.products.map(p=>kbDiagProductLabel(p)).join(' · ');
   const badge=d.products.length===1? kbDiagProductLabel(d.products[0]) : d.products.length+' products';
   const placeholder=d.custom? '<div class="diagram-image-placeholder">Loading custom diagram…</div>' : diagramSvg(d.id);
-  const del=d.custom? '<button class="fbtn" data-act="delDiagram" data-id="'+esc(d.id)+'">Delete</button>':'';
+  const del=d.custom? '<button class="btn btn-d" data-act="delDiagram" data-id="'+esc(d.id)+'">Delete</button>':'';
   return '<div class="diagram-card">'+
     '<div class="diagram-top"><div><div class="diagram-tag">'+esc(d.tag)+'</div><h3>'+esc(d.title)+'</h3></div>'+
       '<span class="badge b-idle">'+esc(badge)+'</span></div>'+
     '<div class="diagram-frame" data-diagram="'+esc(d.id)+'"'+(d.custom?' data-image="1"':'')+'>'+placeholder+'</div>'+
     '<p class="diagram-summary">'+esc(d.summary)+'</p>'+
     '<div class="diagram-actions">'+
+      '<button class="btn" data-act="viewDiagram" data-id="'+esc(d.id)+'">View</button>'+
       '<button class="btn btn-p" data-act="copyDiagram" data-id="'+esc(d.id)+'">Copy PNG</button>'+
       '<button class="btn" data-act="downloadDiagram" data-id="'+esc(d.id)+'">Download PNG</button>'+
       del+
@@ -5263,6 +5301,7 @@ const ACT={
   kbDiagProd(t){ state.kbDiagProd=t.dataset.v; render(); },
   kbDiagForProduct(t){ state.kbTab='diagrams'; state.kbDiagProd=t.dataset.id||'all'; state.kbSearch=''; go('#/knowledge'); },
   copyDiagram(t){ copyDiagramImage(t.dataset.id); },
+  viewDiagram(t){ openDiagramViewer(t.dataset.id); },
   downloadDiagram(t){ downloadDiagramImage(t.dataset.id); },
   gqClear(){ state.gq=''; const g=document.getElementById('gsearch'); if(g) g.value=''; render(); },
   searchCases(){ state.search=state.gq; go('#/cases'); },
@@ -5451,7 +5490,7 @@ async function deleteDiagram(id){
   DB.diagrams=DB.diagrams.filter(x=>x.id!==id);
   save();
   idbDel('diag:'+id, IDB_DIAGRAMS).catch(()=>{});
-  render(); toast('Diagram removed');
+  render(); closeModal(true); toast('Diagram removed');
 }
 
 async function openStoredDoc(id){
