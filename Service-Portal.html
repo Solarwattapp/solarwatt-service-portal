@@ -602,6 +602,7 @@ function normalizeDB(){
   s.seqC=Number(s.seqC)||0;
   s.seqE=Number(s.seqE)||0;
   s.seqJ=Number(s.seqJ)||0;
+  s.removedDiagrams=Array.isArray(s.removedDiagrams)? s.removedDiagrams.map(x=>String(x||'')).filter(Boolean):[];
   DB.installers=(Array.isArray(DB.installers)? DB.installers:[]).map(i=>{
     i=Object.assign({company:'Unnamed installer',tier:'Authorised installer',city:'',state:'',country:'',
       contact:'',role:'',phone:'',email:'',first:'',last:'',accredited:'No',trainedAt:'',
@@ -1530,7 +1531,7 @@ function openDiagramViewer(id){
   if(!d){ toast('That diagram is not on screen — open the Diagrams tab and try again.'); return; }
   const prods=d.products.map(p=>kbDiagProductLabel(p)).join(' · ');
   const frame=d.custom? '<div class="diagram-image-placeholder">Loading custom diagram…</div>' : diagramSvg(d.id);
-  const del=d.custom? '<button class="btn btn-d" data-act="delDiagram" data-id="'+esc(d.id)+'">Delete</button>':'';
+  const del='<button class="btn btn-d" data-act="delDiagram" data-id="'+esc(d.id)+'">Delete</button>';
   modal(d.title,
     '<div class="diagram-view-body">'+
       '<div class="diagram-view-frame" data-view-diagram="'+esc(d.id)+'">'+frame+'</div>'+
@@ -1706,7 +1707,7 @@ function kbDiagProductLabel(id){
   const p=KB_DIAGRAM_PRODUCTS.find(x=>x[0]===id);
   return p? p[1] : 'All products';
 }
-function kbDiagrams(){ return [...KB_DIAGRAMS, ...(DB.diagrams||[])]; }
+function kbDiagrams(){ const hidden=new Set(DB.settings.removedDiagrams||[]); return [...KB_DIAGRAMS.filter(d=>!hidden.has(d.id)), ...(DB.diagrams||[])]; }
 function kbDiagram(id){ return kbDiagrams().find(d=>d.id===id)||null; }
 function dT(x,y,t,size,color,weight,anchor){
   return '<text x="'+x+'" y="'+y+'" font-family="Sora, Segoe UI, sans-serif" font-size="'+(size||13)+'" font-weight="'+(weight||400)+'" fill="'+(color||'#495966')+'"'+(anchor?' text-anchor="'+anchor+'"':'')+'>'+esc(t)+'</text>';
@@ -3935,7 +3936,7 @@ function kbDiagramCard(d){
   const prods=d.products.map(p=>kbDiagProductLabel(p)).join(' · ');
   const badge=d.products.length===1? kbDiagProductLabel(d.products[0]) : d.products.length+' products';
   const placeholder=d.custom? '<div class="diagram-image-placeholder">Loading custom diagram…</div>' : diagramSvg(d.id);
-  const del=d.custom? '<button class="btn btn-d" data-act="delDiagram" data-id="'+esc(d.id)+'">Delete</button>':'';
+  const del='<button class="btn btn-d" data-act="delDiagram" data-id="'+esc(d.id)+'">Delete</button>';
   return '<div class="diagram-card">'+
     '<div class="diagram-top"><div><div class="diagram-tag">'+esc(d.tag)+'</div><h3>'+esc(d.title)+'</h3></div>'+
       '<span class="badge b-idle">'+esc(badge)+'</span></div>'+
@@ -5483,13 +5484,19 @@ function diagramFormHTML(){
 }
 function openDiagramForm(){ modal('Add diagram', diagramFormHTML(), {focus:false}); }
 async function deleteDiagram(id){
-  const d=(DB.diagrams||[]).find(x=>x.id===id);
+  const d=kbDiagram(id);
   if(!d) return;
-  if(!confirm('Remove "'+d.title+'" from the diagram library?\n\nThe stored image is deleted from this browser.')) return;
+  const uploaded=Boolean(d.custom);
+  if(!confirm('Remove "'+d.title+'" from the diagram library?\n\n'+(uploaded?'The stored image is deleted from this browser.':'This built-in diagram will be hidden from this device; restore it from a data backup if it is needed again.'))) return;
   takeSnapshot('manual');
-  DB.diagrams=DB.diagrams.filter(x=>x.id!==id);
+  if(uploaded){
+    DB.diagrams=DB.diagrams.filter(x=>x.id!==id);
+    idbDel('diag:'+id, IDB_DIAGRAMS).catch(()=>{});
+  } else {
+    const hidden=DB.settings.removedDiagrams=Array.isArray(DB.settings.removedDiagrams)? DB.settings.removedDiagrams:[];
+    if(hidden.indexOf(id)<0) hidden.push(id);
+  }
   save();
-  idbDel('diag:'+id, IDB_DIAGRAMS).catch(()=>{});
   render(); closeModal(true); toast('Diagram removed');
 }
 
