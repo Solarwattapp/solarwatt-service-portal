@@ -4743,7 +4743,7 @@ function installerFormHTML(id, compId){
       '</div>'+
       '<div class="frow two">'+
         fld('Service availability', '<select class="inp" name="serviceStatus">'+['Active','On leave'].map(s=>'<option value="'+s+'"'+((i?i.serviceStatus:'Active')===s?' selected':'')+'>'+s+'</option>').join('')+'</select>')+
-        fld('Service notes', '<input class="inp" name="serviceNotes" value="'+esc(i?i.serviceNotes||'')+'" placeholder="Skills, access restrictions, after-hours availability">')+
+        fld('Service notes', '<input class="inp" name="serviceNotes" value="'+esc(i?i.serviceNotes||'':'')+'" placeholder="Skills, access restrictions, after-hours availability">')+
       '</div>'+
       '<div class="frow three">'+
         fld('Callout fee', '<input class="inp" type="number" min="0" step="1" name="serviceCallout" value="'+esc(i?i.serviceCallout||0:0)+'">')+
