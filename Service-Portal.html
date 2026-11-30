@@ -343,6 +343,7 @@ textarea.inp{height:auto;min-height:76px;padding:9px 10px;resize:vertical;line-h
 .diagram-summary{font-size:11.5px;color:var(--ink3);line-height:1.5;padding:8px 12px 0;margin:0;flex:1}
 .diagram-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 12px 11px}
 .diagram-actions .btn{height:29px;padding:0 9px;font-size:11.5px}
+.diagram-actions .btn-d, .diagram-view-actions .btn-d{margin-left:auto}
 .diagram-view-body{display:flex;flex-direction:column;gap:12px}
 .diagram-view-frame{background:#F7FAFA;border:1px solid var(--line2);border-radius:var(--r);padding:8px;overflow:auto;max-height:68vh}
 .diagram-view-frame svg{display:block;width:100%;height:auto}
@@ -1537,9 +1538,10 @@ function openDiagramViewer(id){
       '<div class="diagram-view-frame" data-view-diagram="'+esc(d.id)+'">'+frame+'</div>'+
       '<div class="diagram-view-meta"><span>'+esc(d.tag)+'</span><span>·</span><span>'+esc(prods)+'</span></div>'+
       '<p class="diagram-summary">'+esc(d.summary||'No summary entered.')+'</p>'+
-      '<div class="diagram-view-actions">'+del+
+      '<div class="diagram-view-actions">'+
         '<button class="btn btn-p" data-act="copyDiagram" data-id="'+esc(d.id)+'">Copy PNG</button>'+
         '<button class="btn" data-act="downloadDiagram" data-id="'+esc(d.id)+'">Download PNG</button>'+
+        del+
       '</div>'+
     '</div>',
     {wide:true, focus:false}
@@ -3946,8 +3948,8 @@ function kbDiagramCard(d){
       '<button class="btn" data-act="viewDiagram" data-id="'+esc(d.id)+'">View</button>'+
       '<button class="btn btn-p" data-act="copyDiagram" data-id="'+esc(d.id)+'">Copy PNG</button>'+
       '<button class="btn" data-act="downloadDiagram" data-id="'+esc(d.id)+'">Download PNG</button>'+
-      del+
       '<span class="diagram-prod">'+esc(prods)+'</span>'+
+      del+
     '</div></div>';
 }
 function replyFind(id){ return (DB.quickReplies||[]).find(r=>r.id===id)||null; }
@@ -5487,7 +5489,8 @@ async function deleteDiagram(id){
   const d=kbDiagram(id);
   if(!d) return;
   const uploaded=Boolean(d.custom);
-  if(!confirm('Remove "'+d.title+'" from the diagram library?\n\n'+(uploaded?'The stored image is deleted from this browser.':'This built-in diagram will be hidden from this device; restore it from a data backup if it is needed again.'))) return;
+  const confirmMsg='Delete "'+d.title+'"?\n\nThis action cannot be undone from this screen. '+(uploaded?'The stored image will be deleted from this browser.':'The built-in diagram will be hidden from this device.')+'\n\nClick OK only if you want to remove it.';
+  if(!confirm(confirmMsg)) return;
   takeSnapshot('manual');
   if(uploaded){
     DB.diagrams=DB.diagrams.filter(x=>x.id!==id);
