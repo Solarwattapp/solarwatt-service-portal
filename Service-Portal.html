@@ -597,13 +597,24 @@ function normalizeDB(){
   s.seqJ=Number(s.seqJ)||0;
   DB.installers=(Array.isArray(DB.installers)? DB.installers:[]).map(i=>{
     i=Object.assign({company:'Unnamed installer',tier:'Authorised installer',city:'',state:'',country:'',
-      contact:'',role:'',phone:'',email:'',first:'',last:'',accredited:'No',trainedAt:''}, i);
+      contact:'',role:'',phone:'',email:'',first:'',last:'',accredited:'No',trainedAt:'',
+      serviceTech:'No', serviceStatus:'Active', servicePostcodes:[], serviceProducts:[],
+      serviceCallout:0, serviceHourly:0, serviceFixed:0, serviceTravel:0, serviceNotes:''}, i);
     if(!i.first && !i.last && i.contact){
       const parts=String(i.contact).trim().split(/\s+/);
       i.first=parts.shift()||'';
       i.last=parts.join(' ');
     }
     i.contact=[i.first,i.last].filter(Boolean).join(' ') || i.contact || '';
+    if(['Yes','No'].indexOf(i.serviceTech)<0) i.serviceTech='No';
+    if(['Active','On leave'].indexOf(i.serviceStatus)<0) i.serviceStatus='Active';
+    i.servicePostcodes=Array.isArray(i.servicePostcodes)? i.servicePostcodes.map(x=>String(x||'').replace(/\D/g,'').slice(0,4)).filter(Boolean):[];
+    i.serviceProducts=Array.isArray(i.serviceProducts)? i.serviceProducts.map(x=>String(x||'').trim()).filter(Boolean):[];
+    i.serviceCallout=Math.max(0,Number(i.serviceCallout)||0);
+    i.serviceHourly=Math.max(0,Number(i.serviceHourly)||0);
+    i.serviceFixed=Math.max(0,Number(i.serviceFixed)||0);
+    i.serviceTravel=Math.max(0,Number(i.serviceTravel)||0);
+    i.serviceNotes=String(i.serviceNotes||'');
     if(['Yes','No','Pending'].indexOf(i.accredited)<0) i.accredited='No';
     i.trainedAt=i.trainedAt||'';
     i.companyId=i.companyId||'';
@@ -669,7 +680,10 @@ function normalizeDB(){
   const money=v=>Math.max(0,Number(v)||0);
   DB.serviceAgents=(Array.isArray(DB.serviceAgents)? DB.serviceAgents:[]).map(a=>{
     a=Object.assign({id:'',name:'',company:'',contact:'',phone:'',email:'',role:'',city:'',state:'',country:'Australia',
-      postcodes:[],products:[],status:'Active',callout:0,hourly:0,fixed:0,travel:0,notes:'',createdAt:0,updatedAt:0}, a);
+      postcodes:[],products:[],status:'Active',callout:0,hourly:0,fixed:0,travel:0,notes:'',
+      installerId:'', companyId:'', createdAt:0, updatedAt:0}, a);
+    a.installerId=a.installerId||'';
+    a.companyId=a.companyId||'';
     a.postcodes=cleanList(a.postcodes).map(x=>String(x).replace(/\D/g,'').slice(0,4));
     a.products=cleanList(a.products);
     if(['Active','On leave'].indexOf(a.status)<0) a.status='Active';
@@ -3077,7 +3091,7 @@ function viewSearch(){
   const comps=DB.companies.filter(c=>hit([c.name,c.tier,c.city,c.state,c.country,c.phone,c.email,c.notes,
     DB.installers.filter(i=>i.companyId===c.id).map(insFullName).join(' ')]))
     .sort((a,b)=>a.name.localeCompare(b.name));
-  const svcAgents=DB.serviceAgents.filter(a=>hit([a.name,a.company,a.contact,a.role,a.phone,a.email,a.city,a.state,a.postcodes.join(' '),a.products.join(' '),a.notes]));
+  const svcAgents=serviceProfiles().filter(a=>hit([a.name,a.company,a.contact,a.role,a.phone,a.email,a.city,a.state,(a.postcodes||[]).join(' '),(a.products||[]).join(' '),a.notes]));
   const svcJobs=DB.serviceJobs.filter(j=>hit([j.ref,j.title,j.description,j.note,j.status,j.callout,j.hourly,j.fixed,j.travel,
     jobAssignee(j)?agentLabel(jobAssignee(j)):'', jobCase(j)?jobCase(j).ref:'']));
   const books=kbPlaybooks().filter(b=>hit([b.title,b.symptom,b.sev,b.cats.join(' '),b.topics.join(' '),b.checks.join(' '),b.stop,b.escalate]));
@@ -4682,12 +4696,30 @@ function installerFormHTML(id, compId){
       fld('City', '<input class="inp" name="city" value="'+esc(i?i.city:'')+'">')+
       fld('State / region', '<input class="inp" name="state" value="'+esc(i?i.state:'')+'">')+
     '</div>'+
+    fld('Available for service work', '<select class="inp" name="serviceTech" data-role="svcToggle">'+['Yes','No'].map(x=>'<option value="'+x+'"'+((i?i.serviceTech:'No')===x?' selected':'')+'>'+(x==='Yes'?'Yes — include in service network':'No — installer only')+'</option>').join('')+'</select>')+
+    '<div data-panel-svc'+(i&&i.serviceTech==='Yes'?'':' hidden')+'>'+
+      '<p class="hint" style="margin:-4px 0 10px">These details control field-service coverage and fees. The person’s contact details above stay in sync with the installer register.</p>'+
+      '<div class="frow two">'+
+        fld('Service postcodes', '<input class="inp" name="servicePostcodes" value="'+esc((i?i.servicePostcodes||[]:[]).join(', '))+'" placeholder="4000, 4001, 4007">')+
+        fld('Products covered', '<input class="inp" name="serviceProducts" value="'+esc((i?i.serviceProducts||[]:[]).join(', '))+'" placeholder="vision one, vision three, battery vision 2.1">')+
+      '</div>'+
+      '<div class="frow two">'+
+        fld('Service availability', '<select class="inp" name="serviceStatus">'+['Active','On leave'].map(s=>'<option value="'+s+'"'+((i?i.serviceStatus:'Active')===s?' selected':'')+'>'+s+'</option>').join('')+'</select>')+
+        fld('Service notes', '<input class="inp" name="serviceNotes" value="'+esc(i?i.serviceNotes||'')+'" placeholder="Skills, access restrictions, after-hours availability">')+
+      '</div>'+
+      '<div class="frow three">'+
+        fld('Callout fee', '<input class="inp" type="number" min="0" step="1" name="serviceCallout" value="'+esc(i?i.serviceCallout||0:0)+'">')+
+        fld('Hourly rate', '<input class="inp" type="number" min="0" step="1" name="serviceHourly" value="'+esc(i?i.serviceHourly||0:0)+'">')+
+        fld('Fixed job fee', '<input class="inp" type="number" min="0" step="1" name="serviceFixed" value="'+esc(i?i.serviceFixed||0:0)+'">')+
+      '</div>'+
+      fld('Travel allowance', '<input class="inp" type="number" min="0" step="1" name="serviceTravel" value="'+esc(i?i.serviceTravel||0:0)+'">')+
+    '</div>'+
     '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">'+
       '<button class="btn btn-p" type="submit">'+(i?'Save installer':'Add installer')+'</button>'+
     '</div>'+
   '</form>';
 }
-function openInsForm(id, compId){ modal(id? 'Edit installer':'Add an installer', installerFormHTML(id, compId), {focus:false}); }
+function openInsForm(id, compId){ modal(id? 'Edit installer':'Add an installer', installerFormHTML(id, compId), {focus:false}); panelInputsSync('[data-panel-svc]'); }
 
 function installerModal(id){
   const i=byId.ins(id);
@@ -4697,6 +4729,7 @@ function installerModal(id){
   const enq=DB.enquiries.filter(e=>e.installerId===i.id && e.status!=='Answered');
   modal(insFullName(i)||i.company,
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">'+badge('teal', i.tier)+insAccredBadge(i)+
+      (i.serviceTech==='Yes'?'<span class="badge b-teal">Service tech</span>':'')+
       (open.length? '<span class="badge b-watch">'+open.length+' open</span>':'<span class="badge b-good">no open cases</span>')+
       (enq.length? '<span class="badge b-violet">'+enq.length+' enquiries</span>':'')+
       '<span class="chipx">'+esc(stroke(lastTouch(i.id)))+'</span></div>'+
@@ -4709,6 +4742,8 @@ function installerModal(id){
       kv('Accreditation', insAccredBadge(i))+
       kv('Training completed', i.trainedAt || 'Not recorded')+
       kv('Region', [i.city,i.state,i.country].filter(Boolean).join(', '))+
+      (i.serviceTech==='Yes'? kv('Service coverage', [(i.servicePostcodes||[]).join(', '), (i.serviceProducts||[]).join(', ')].filter(Boolean).join(' · ') || i.serviceStatus) : '')+
+      (i.serviceTech==='Yes'? kv('Service rates', [i.serviceCallout?'Callout '+money(i.serviceCallout):'', i.serviceHourly?'Hourly '+money(i.serviceHourly):'/h', i.serviceFixed?'Fixed '+money(i.serviceFixed):'', i.serviceTravel?'Travel '+money(i.serviceTravel):''].filter(Boolean).join(' · ') || 'No rates entered') : '')+
       kv('Closed all time', String(done.length))+
     '</div>'+
     '<div class="hr"></div>'+
@@ -4750,25 +4785,51 @@ function rmaFormHTML(id){
 function openRmaForm(id){ modal('Parts and RMA', rmaFormHTML(id), {focus:false}); }
 
 /* ---------- SERVICE NETWORK ---------- */
+function insServiceProfile(i){
+  return {
+    source:'ins', type:'ins', id:'ins:'+i.id, installerId:i.id, agentId:'', ref:i,
+    name:insFullName(i)||i.contact||i.company, company:companyNameOf(i), contact:insFullName(i),
+    role:i.role||'Service technician', phone:i.phone, email:i.email, city:i.city, state:i.state,
+    postcodes:i.servicePostcodes||[], products:i.serviceProducts||[], status:i.serviceStatus||'Active',
+    callout:Number(i.serviceCallout)||0, hourly:Number(i.serviceHourly)||0, fixed:Number(i.serviceFixed)||0,
+    travel:Number(i.serviceTravel)||0, notes:i.serviceNotes||''
+  };
+}
+function serviceProfiles(){
+  const linked=DB.installers.filter(i=>i.serviceTech==='Yes').map(insServiceProfile);
+  const standalone=DB.serviceAgents.map(a=>({
+    source:'agent', type:'agent', id:'agent:'+a.id, installerId:a.installerId||'', agentId:a.id, ref:a,
+    name:a.name, company:a.company, contact:a.contact, role:a.role, phone:a.phone, email:a.email,
+    city:a.city, state:a.state, postcodes:a.postcodes||[], products:a.products||[], status:a.status||'Active',
+    callout:Number(a.callout)||0, hourly:Number(a.hourly)||0, fixed:Number(a.fixed)||0,
+    travel:Number(a.travel)||0, notes:a.notes||''
+  }));
+  return linked.concat(standalone);
+}
+function serviceProfile(key){
+  if(!key) return null;
+  const [type, id]=String(key).split(':');
+  return serviceProfiles().find(p=>type==='ins' ? p.installerId===id : p.agentId===id) || null;
+}
 function agentName(a){ return a.contact || a.name || a.company || 'Unnamed agent'; }
 function agentLabel(a){ return [a.company, agentName(a), a.phone].filter(Boolean).join(' · '); }
-function agentOpenJobs(aId){ return DB.serviceJobs.filter(j=>j.agentId===aId && !['Completed','Cancelled'].includes(j.status)); }
+function agentOpenJobs(p){ return DB.serviceJobs.filter(j=>!['Completed','Cancelled'].includes(j.status) && (p.agentId ? j.agentId===p.agentId : j.installerId===p.installerId)); }
 function cleanPostcodes(v){ return String(v||'').split(/[,\s]+/).map(x=>x.replace(/\D/g,'').slice(0,4)).filter(Boolean); }
 function serviceCandidates(c){
   const site=(c&&c.site)||{}, pc=site.postcode||'', out=[];
   const ins=byId.ins(c.installerId);
   if(ins){
     const region=site.city&&ins.city&&ins.city.toLowerCase()===site.city.toLowerCase() ? 'Same city' : (site.state&&ins.state&&ins.state===site.state ? 'Same state' : 'Original installer on record');
-    out.push({type:'installer', id:ins.id, original:true, ref:ins, score:45, reason:'Original installer', match:region});
+    out.push({type:'ins', id:ins.id, original:true, ref:ins, score:45, reason:'Original installer', match:region});
   }
-  DB.serviceAgents.filter(a=>a.status==='Active').forEach(a=>{
+  serviceProfiles().filter(p=>p.status==='Active' && p.installerId!==(c&&c.installerId)).forEach(a=>{
     const codes=a.postcodes||[];
     let score=10, reason='General availability', match='Available to cover the region';
     if(pc && codes.includes(pc)){ score=100; reason='Postcode match'; match='Covers '+pc; }
     else if(site.state && a.state && a.state===site.state){ score=70; reason='State match'; match='Covers '+a.state; }
     else if(site.city && a.city && a.city.toLowerCase()===site.city.toLowerCase()){ score=60; reason='City match'; match='Covers '+a.city; }
     else if(!pc){ score=20; reason='No job postcode entered'; match='Add a postcode to match coverage'; }
-    out.push({type:'agent', id:a.id, original:false, ref:a, score, reason, match});
+    out.push({type:a.type, id:a.type==='ins'?a.installerId:a.agentId, original:false, ref:a, profile:a, score, reason, match});
   });
   out.sort((x,y)=> y.score-x.score || agentLabel(x.ref).localeCompare(agentLabel(y.ref)));
   return out;
@@ -4776,6 +4837,7 @@ function serviceCandidates(c){
 function jobCase(j){ return byId.case(j.caseId); }
 function jobAgent(j){ return byId.agent(j.agentId); }
 function jobAssignee(j){ return j.agentId ? jobAgent(j) : byId.ins(j.installerId); }
+function jobProfile(j){ return j.agentId ? serviceProfile('agent:'+j.agentId) : (j.installerId ? serviceProfile('ins:'+j.installerId) : null); }
 function jobSubject(j){ const c=jobCase(j); return 'Service job '+j.ref+(c? ' · '+c.title:''); }
 function jobMessage(j){
   const c=jobCase(j), a=jobAssignee(j), site=j.site||{}, sys=j.system||{}, fault=j.fault||{};
@@ -4801,9 +4863,9 @@ function svcAgentRow(a){
   const jobs=agentOpenJobs(a), rates=[a.callout? 'Callout '+money(a.callout):'', a.hourly? 'Hourly '+money(a.hourly):'', a.fixed? 'Fixed '+money(a.fixed):'', a.travel? 'Travel '+money(a.travel):''].filter(Boolean);
   return '<div class="svc-card">'+
     '<div class="svc-card-top"><span class="avatar">'+initials(agentName(a))+'</span>'+
-      '<div class="grow"><b>'+esc(agentName(a))+'</b> <span class="badge '+(a.status==='Active'?'b-good':'b-idle')+'">'+esc(a.status)+'</span>'+
+      '<div class="grow"><b>'+esc(agentName(a))+'</b> <span class="badge '+(a.status==='Active'?'b-good':'b-idle')+'">'+esc(a.status)+'</span>'+(a.source==='ins'?' <span class="badge b-teal">Installer</span>':'')+
       '<div class="svc-sub">'+esc([a.company,a.role].filter(Boolean).join(' · '))+' · '+esc([a.phone,a.email].filter(Boolean).join(' · ')||'Contact not entered')+'</div></div>'+
-      '<div class="svc-acts"><button class="btn btn-sm" data-act="editAgent" data-id="'+a.id+'">Edit</button><button class="btn btn-sm btn-d" data-act="delAgent" data-id="'+a.id+'">Delete</button></div>'+
+      '<div class="svc-acts"><button class="btn btn-sm" data-act="editAgent" data-id="'+a.id+'">Edit</button>'+(a.source==='agent'?'<button class="btn btn-sm btn-d" data-act="delAgent" data-id="'+a.id+'">Delete</button>':'')+'</div>'+
     '</div>'+
     (rates.length? '<div class="svc-rates">'+rates.map(r=>'<span>'+esc(r)+'</span>').join('')+'</div>' : '<div class="svc-sub">No rates entered yet.</div>')+
     '<div><div class="svc-chip" style="margin:0 6px 6px 0">'+esc(a.city||a.state||'No coverage town')+'</div>'+
@@ -4813,19 +4875,19 @@ function svcAgentRow(a){
   '</div>';
 }
 function viewService(){
-  const tab=state.svcTab, agents=DB.serviceAgents, jobs=DB.serviceJobs.slice().sort((a,b)=>b.createdAt-a.createdAt);
+  const tab=state.svcTab, agents=serviceProfiles(), jobs=DB.serviceJobs.slice().sort((a,b)=>b.createdAt-a.createdAt);
   const open=jobs.filter(j=>!['Completed','Cancelled'].includes(j.status)).length;
   const chip=(v,lab,n)=>'<button class="fbtn" data-act="svcTab" data-v="'+v+'"'+(tab===v?' style="background:var(--teal);color:#fff;border-color:var(--teal)"':'')+'>'+lab+' · '+n+'</button>';
   let body='';
   if(tab==='agents'){
-    body=agents.length? '<div class="svc-grid">'+agents.map(svcAgentRow).join('')+'</div>' : emptyBox('No service agents yet','Add people or companies that accept field service work. Enter their coverage postcodes and rates so cases can suggest the closest match.');
+    body=agents.length? '<div class="svc-grid">'+agents.map(svcAgentRow).join('')+'</div>' : emptyBox('No service people yet','Add people or companies that accept field service work. You can link an existing installer or add a standalone service company. Enter coverage postcodes and rates so cases can suggest the closest match.');
   } else if(tab==='fee'){
     body='<div class="tbl-wrap"><table class="tbl"><colgroup><col style="width:22%"><col style="width:22%"><col style="width:18%"><col style="width:12%"><col style="width:12%"><col style="width:12%"><col style="width:12%"></colgroup><thead><tr><th>Agent</th><th>Coverage</th><th>Postcodes</th><th>Callout</th><th>Hourly</th><th>Fixed job</th><th>Travel</th></tr></thead><tbody>'+
       (agents.length? agents.map(a=>'<tr data-act="editAgent" data-id="'+a.id+'"><td><b>'+esc(agentName(a))+'</b><span class="sub2">'+esc(a.company)+'</span></td><td>'+esc([a.city,a.state].filter(Boolean).join(', ')||'—')+'</td><td>'+esc(agentPostcodesText(a)||'—')+'</td><td>'+(a.callout?money(a.callout):'—')+'</td><td>'+(a.hourly?money(a.hourly)+'/h':'—')+'</td><td>'+(a.fixed?money(a.fixed):'—')+'</td><td>'+(a.travel?money(a.travel):'—')+'</td></tr>').join('') : '<tr><td colspan="7">No fee table entries yet.</td></tr>')+
     '</tbody></table></div>';
   } else {
     body=jobs.length? '<div class="svc-list">'+jobs.map(j=>{
-      const c=jobCase(j), a=jobAssignee(j), site=j.site||{};
+      const c=jobCase(j), a=jobProfile(j)||jobAssignee(j), site=j.site||{};
       return '<div class="svc-card"><div class="svc-card-top"><span class="avatar">'+initials(a?agentName(a):j.ref)+'</span>'+
         '<div class="grow"><b>'+esc(j.ref)+'</b> '+jobStatusSelect(j)+'<div class="svc-sub">'+esc(a?agentLabel(a):'Unassigned')+' · '+esc([site.city,site.state,site.postcode].filter(Boolean).join(', ')||'Site location not entered')+'</div></div>'+
         '<div class="svc-acts">'+(c?'<a class="btn btn-sm" href="#/case/'+c.id+'">Open case</a>':'')+'<button class="btn btn-sm" data-act="copyJobMsg" data-id="'+j.id+'">Copy message</button><button class="btn btn-sm" data-act="editJob" data-id="'+j.id+'">Edit</button><button class="btn btn-sm btn-d" data-act="delJob" data-id="'+j.id+'">Delete</button></div></div>'+
@@ -4834,51 +4896,96 @@ function viewService(){
     }).join('')+'</div>' : emptyBox('No job orders yet','Assign a case to a service agent from the case detail page. The order includes the site, description, rates and a copyable message.');
   }
   return '<div class="pg-head"><div><h1>Service network</h1><p class="sub">'+agents.length+' service people or companies · '+open+' open job orders · postcode matching suggests the closest available cover</p></div>'+
-    '<div class="pg-actions"><button class="btn btn-p" data-act="newAgent">Add service agent</button></div></div>'+
+    '<div class="pg-actions"><button class="btn btn-p" data-act="newAgent">Add service person</button></div></div>'+
     '<div class="filterbar" style="margin-bottom:12px">'+chip('agents','Agents',agents.length)+chip('fee','Fee table',agents.length)+chip('jobs','Job orders',jobs.length)+'</div>'+body;
 }
 function agentPostcodesText(a){ return (a.postcodes||[]).join(', '); }
-function agentFormHTML(a){
-  a=a||{};
-  return '<form data-form="agent" data-id="'+esc(a.id||'')+'">'+
-    '<div class="frow two">'+
-      fld('Display name', '<input class="inp" name="name" required value="'+esc(a.name||'')+'" placeholder="e.g. Coast Solar Service">')+
-      fld('Company', '<input class="inp" name="company" value="'+esc(a.company||'')+'" placeholder="Legal or trading company name">')+
-    '</div>'+
-    '<div class="frow two">'+
-      fld('Contact person', '<input class="inp" name="contact" value="'+esc(a.contact||'')+'" placeholder="First and last name">')+
-      fld('Role', '<input class="inp" name="role" value="'+esc(a.role||'')+'" placeholder="Service technician, service manager">')+
-    '</div>'+
-    '<div class="frow two">'+
-      fld('Phone', '<input class="inp" name="phone" value="'+esc(a.phone||'')+'">')+
-      fld('Email', '<input class="inp" type="email" name="email" value="'+esc(a.email||'')+'">')+
-    '</div>'+
-    '<div class="frow three">'+
-      fld('City', '<input class="inp" name="city" value="'+esc(a.city||'')+'">')+
-      fld('State', '<select class="inp" name="state">'+auStateOptions(a.state||'')+'</select>')+
-      fld('Postcodes', '<input class="inp" name="postcodes" value="'+esc(agentPostcodesText(a))+'" placeholder="4000, 4001, 4007">')+
-    '</div>'+
-    '<div class="frow two">'+
-      fld('Products covered', '<input class="inp" name="products" value="'+esc((a.products||[]).join(', '))+'" placeholder="vision one, vision three, battery vision 2.1">')+
-      fld('Availability', '<select class="inp" name="status">'+['Active','On leave'].map(s=>'<option value="'+s+'"'+(a.status===s?' selected':'')+'>'+s+'</option>').join('')+'</select>')+
-    '</div>'+
-    '<div class="frow three">'+
-      fld('Callout fee', '<input class="inp" type="number" min="0" step="1" name="callout" value="'+esc(a.callout||0)+'">')+
-      fld('Hourly rate', '<input class="inp" type="number" min="0" step="1" name="hourly" value="'+esc(a.hourly||0)+'">')+
-      fld('Fixed job fee', '<input class="inp" type="number" min="0" step="1" name="fixed" value="'+esc(a.fixed||0)+'">')+
-    '</div>'+
-    fld('Travel allowance', '<input class="inp" type="number" min="0" step="1" name="travel" value="'+esc(a.travel||0)+'">')+
-    fld('Notes', '<textarea class="inp" name="notes" rows="3" placeholder="Skills, access restrictions, after-hours availability, account terms">'+esc(a.notes||'')+'</textarea>')+
+function serviceFieldHTML(p){
+  return '<div class="frow three">'+
+    fld('City', '<input class="inp" name="city" value="'+esc(p.city||'')+'">')+
+    fld('State', '<select class="inp" name="state">'+auStateOptions(p.state||'')+'</select>')+
+    fld('Postcodes', '<input class="inp" name="postcodes" value="'+esc(agentPostcodesText(p))+'" placeholder="4000, 4001, 4007">')+
+  '</div>'+
+  '<div class="frow two">'+
+    fld('Products covered', '<input class="inp" name="products" value="'+esc((p.products||[]).join(', '))+'" placeholder="vision one, vision three, battery vision 2.1">')+
+    fld('Availability', '<select class="inp" name="status">'+['Active','On leave'].map(s=>'<option value="'+s+'"'+((p.status||'Active')===s?' selected':'')+'>'+s+'</option>').join('')+'</select>')+
+  '</div>'+
+  '<div class="frow three">'+
+    fld('Callout fee', '<input class="inp" type="number" min="0" step="1" name="callout" value="'+esc(p.callout||0)+'">')+
+    fld('Hourly rate', '<input class="inp" type="number" min="0" step="1" name="hourly" value="'+esc(p.hourly||0)+'">')+
+    fld('Fixed job fee', '<input class="inp" type="number" min="0" step="1" name="fixed" value="'+esc(p.fixed||0)+'">')+
+  '</div>'+
+  fld('Travel allowance', '<input class="inp" type="number" min="0" step="1" name="travel" value="'+esc(p.travel||0)+'">')+
+  fld('Notes', '<textarea class="inp" name="notes" rows="3" placeholder="Skills, access restrictions, after-hours availability, account terms">'+esc(p.notes||'')+'</textarea>');
+}
+function panelInputsSync(sel, attr){
+  const form=document.querySelector('#modal-root form[data-form]');
+  if(!form) return;
+  form.querySelectorAll(sel).forEach(p=>{
+    const hidden=p.hidden;
+    p.querySelectorAll('input,select,textarea').forEach(el=>{ el.disabled=hidden; });
+  });
+}
+function agentFormHTML(p){
+  p=p||{};
+  const source=p.source||'existing-ins';
+  const ins=p.source==='ins'? byId.ins(p.installerId) : null;
+  const existingOptions=DB.installers.map(i=>{
+    const label=insLabel(i);
+    return '<option value="'+i.id+'"'+(ins&&ins.id===i.id?' selected':'')+'>'+esc(label)+(i.serviceTech==='Yes'?' · service tech':'')+'</option>';
+  }).join('');
+  const panel=(v,html)=>'<div data-panel-source="'+v+'"'+(source===v?'':' hidden')+'>'+html+'</div>';
+  return '<form data-form="agent" data-id="'+esc(p.id||'')+'">'+
+    '<datalist id="svcCompanyList">'+DB.companies.map(c=>'<option value="'+esc(c.name)+'"></option>').join('')+'</datalist>'+
+    fld('Service entry source', '<select class="inp" name="source" data-role="svcSource"><option value="existing-ins"'+(source==='existing-ins'?' selected':'')+'>Link an existing installer</option><option value="new-ins"'+(source==='new-ins'?' selected':'')+'>Create a new installer</option><option value="standalone"'+(source==='standalone'?' selected':'')+'>Standalone service company or person</option></select>')+
+    panel('existing-ins',
+      fld('Existing installer', '<select class="inp" name="installerId" required><option value="">Choose installer…</option>'+existingOptions+'</select>')+
+      (ins? '<p class="hint" style="margin:-4px 0 10px">Contact, company and region sync from the installer register. Service coverage and rates stay on this service profile.</p>':'<p class="hint" style="margin:-4px 0 10px">Choose an existing installer or company. Their register details are reused automatically.</p>')+
+      serviceFieldHTML(p))+
+    panel('new-ins',
+      '<div class="frow two">'+
+        fld('First name', '<input class="inp" name="first" value="" placeholder="Sam">')+
+        fld('Last name', '<input class="inp" name="last" value="">')+
+      '</div>'+
+      '<div class="frow two">'+
+        fld('Company', '<input class="inp" name="company" required list="svcCompanyList" value="'+esc(p.company||'')+'" placeholder="Legal or trading company name">')+
+        fld('Role', '<input class="inp" name="role" value="'+esc(p.role||'')+'" placeholder="Owner, service coordinator…">')+
+      '</div>'+
+      '<div class="frow two">'+
+        fld('Phone', '<input class="inp" name="phone" value="'+esc(p.phone||'')+'">')+
+        fld('Email', '<input class="inp" type="email" name="email" value="'+esc(p.email||'')+'">')+
+      '</div>'+
+      serviceFieldHTML(p))+
+    panel('standalone',
+      '<div class="frow two">'+
+        fld('Display name', '<input class="inp" name="name" required value="'+esc(p.name||'')+'" placeholder="e.g. Coast Solar Service">')+
+        fld('Company', '<input class="inp" name="company" list="svcCompanyList" value="'+esc(p.company||'')+'" placeholder="Legal or trading company name">')+
+      '</div>'+
+      '<div class="frow two">'+
+        fld('Contact person', '<input class="inp" name="contact" value="'+esc(p.contact||'')+'" placeholder="First and last name">')+
+        fld('Role', '<input class="inp" name="role" value="'+esc(p.role||'')+'" placeholder="Service technician, service manager">')+
+      '</div>'+
+      '<div class="frow two">'+
+        fld('Phone', '<input class="inp" name="phone" value="'+esc(p.phone||'')+'">')+
+        fld('Email', '<input class="inp" type="email" name="email" value="'+esc(p.email||'')+'">')+
+      '</div>'+
+      serviceFieldHTML(p))+
     '<div style="display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap">'+
-      (a.id?'<button class="btn" type="button" data-act="delAgent" data-id="'+a.id+'" style="color:var(--rust)">Delete agent</button>':'<span></span>')+
-      '<div style="display:flex;gap:8px"><button class="btn" type="button" data-act="closeModal">Cancel</button><button class="btn btn-p" type="submit">'+(a.id?'Save agent':'Add agent')+'</button></div>'+
+      (p.source==='agent'?'<button class="btn" type="button" data-act="delAgent" data-id="'+p.id+'" style="color:var(--rust)">Delete agent</button>':'<span></span>')+
+      '<div style="display:flex;gap:8px"><button class="btn" type="button" data-act="closeModal">Cancel</button><button class="btn btn-p" type="submit">'+(p.id?'Save service person':'Add service person')+'</button></div>'+
     '</div></form>';
 }
-function openAgentForm(id){ modal(id?'Edit service agent':'Add service agent', agentFormHTML(id?byId.agent(id):null)); }
+function openAgentForm(key){
+  const p=key? serviceProfile(key) : null;
+  modal(p?(p.source==='ins'?'Edit service installer':'Edit service person'):'Add service person', agentFormHTML(p));
+  panelInputsSync('[data-panel-source]');
+}
 function jobFormHTML(j, c, candidate){
-  const assignee=j? jobAssignee(j) : (candidate? candidate.ref : null);
+  const profile=j? jobProfile(j) : (candidate? (candidate.profile||candidate.ref) : null);
+  const assignee=j? jobAssignee(j) : profile;
   const assigneeKey=j? (j.agentId? 'agent:'+j.agentId : 'ins:'+j.installerId) : (candidate? candidate.type+':'+candidate.id : '');
-  const opts=DB.serviceAgents.map(a=>'<option value="agent:'+a.id+'"'+(assigneeKey==='agent:'+a.id?' selected':'')+'>'+esc(agentLabel(a))+'</option>').join('');
+  const opts=serviceProfiles().filter(p=>p.source==='agent').map(a=>'<option value="agent:'+a.agentId+'"'+(assigneeKey==='agent:'+a.agentId?' selected':'')+'>'+esc(agentLabel(a))+'</option>').join('');
+  const linkedOpts=serviceProfiles().filter(p=>p.source==='ins' && p.installerId!==(c&&c.installerId)).map(a=>'<option value="ins:'+a.installerId+'"'+(assigneeKey==='ins:'+a.installerId?' selected':'')+'>'+esc(agentLabel(a))+'</option>').join('');
   const insOpts=[];
   const ins=c? byId.ins(c.installerId) : (j? byId.ins(j.installerId) : null);
   if(ins) insOpts.push('<option value="ins:'+ins.id+'"'+(assigneeKey==='ins:'+ins.id?' selected':'')+'>Original installer · '+esc(insLabel(ins))+'</option>');
@@ -4887,7 +4994,7 @@ function jobFormHTML(j, c, candidate){
   const desc=j?j.description:([fault.category,fault.code? 'Alarm '+fault.code:'',fault.description].filter(Boolean).join(' · '));
   return '<form data-form="job" data-id="'+esc(j?j.id:'')+'">'+
     '<input type="hidden" name="caseId" value="'+esc(j?j.caseId:(c?c.id:''))+'">'+
-    fld('Assignee', '<select class="inp" name="assignee" required><option value="">Choose agent or installer…</option>'+insOpts+opts+'</select>')+
+    fld('Assignee', '<select class="inp" name="assignee" required><option value="">Choose agent or installer…</option>'+insOpts+linkedOpts+opts+'</select>')+
     fld('Job title', '<input class="inp" name="title" required value="'+esc(title)+'" placeholder="Field service task">')+
     fld('Instructions', '<textarea class="inp" name="description" rows="4" placeholder="What the technician needs to check, inspect or repair">'+esc(desc)+'</textarea>')+
     '<div class="frow three">'+
@@ -5010,11 +5117,22 @@ const ACT={
   newAgent(){ openAgentForm(); },
   editAgent(t){ openAgentForm(t.dataset.id); },
   delAgent(t){
-    const a=byId.agent(t.dataset.id); if(!a) return;
+    const p=serviceProfile(t.dataset.id);
+    if(!p){ toast('That service person is gone.'); return; }
+    if(p.source==='ins'){
+      const ins=byId.ins(p.installerId);
+      if(!ins) return;
+      if(!confirm('Remove '+agentLabel(p)+' from the service network? The installer register and existing job orders stay.')) return;
+      ins.serviceTech='No';
+      save(); closeModal(true); render(); toast('Removed from the service network');
+      return;
+    }
+    const a=byId.agent(p.agentId);
+    if(!a) return;
     if(!confirm('Delete '+agentLabel(a)+' from the service network? Existing job orders stay, but will show unassigned.')) return;
     DB.serviceAgents=DB.serviceAgents.filter(x=>x.id!==a.id);
     DB.serviceJobs.forEach(j=>{ if(j.agentId===a.id) j.agentId=''; });
-    save(); closeModal(true); render(); toast('Service agent deleted');
+    save(); closeModal(true); render(); toast('Service person deleted');
   },
   newJob(t){ openJobForm(t.dataset.case, t.dataset.id); },
   editJob(t){ openJobForm(null, null, t.dataset.id); },
@@ -5535,6 +5653,15 @@ document.addEventListener('submit', async function(e){
     i.companyId=co? co.id:'';
     i.company=co? co.name : i.company;
     i.contractTo=formVal(f,'contractTo');
+    i.serviceTech=formVal(f,'serviceTech')==='Yes'?'Yes':'No';
+    i.serviceStatus=formVal(f,'serviceStatus')==='On leave'?'On leave':'Active';
+    i.servicePostcodes=cleanPostcodes(formVal(f,'servicePostcodes'));
+    i.serviceProducts=cleanList(formVal(f,'serviceProducts').split(','));
+    i.serviceCallout=Math.max(0,Number(formVal(f,'serviceCallout'))||0);
+    i.serviceHourly=Math.max(0,Number(formVal(f,'serviceHourly'))||0);
+    i.serviceFixed=Math.max(0,Number(formVal(f,'serviceFixed'))||0);
+    i.serviceTravel=Math.max(0,Number(formVal(f,'serviceTravel'))||0);
+    i.serviceNotes=formVal(f,'serviceNotes');
     save(); closeModal(true); render(); toast(id? 'Installer saved':'Installer added');
     return;
   }
@@ -5564,29 +5691,76 @@ document.addEventListener('submit', async function(e){
   }
 
   if(kind==='agent'){
-    const id=f.dataset.id, now=Date.now();
+    const rawId=f.dataset.id, now=Date.now();
+    const source=formVal(f,'source');
+    const postcodes=cleanPostcodes(formVal(f,'postcodes'));
+    const products=cleanList(formVal(f,'products').split(','));
+    const status=formVal(f,'status')==='On leave'?'On leave':'Active';
+    const callout=Math.max(0,Number(formVal(f,'callout'))||0);
+    const hourly=Math.max(0,Number(formVal(f,'hourly'))||0);
+    const fixed=Math.max(0,Number(formVal(f,'fixed'))||0);
+    const travel=Math.max(0,Number(formVal(f,'travel'))||0);
+    const notes=formVal(f,'notes');
+    const city=formVal(f,'city'), state=formVal(f,'state'), role=formVal(f,'role');
+
+    if(source==='existing-ins'){
+      const ins=byId.ins(formVal(f,'installerId'));
+      if(!ins){ toast('Choose an existing installer.'); return; }
+      ins.serviceTech='Yes';
+      ins.serviceStatus=status;
+      ins.servicePostcodes=postcodes;
+      ins.serviceProducts=products;
+      ins.serviceCallout=callout;
+      ins.serviceHourly=hourly;
+      ins.serviceFixed=fixed;
+      ins.serviceTravel=travel;
+      ins.serviceNotes=notes;
+      if(city) ins.city=city;
+      if(state) ins.state=state;
+      if(role) ins.role=role;
+      save(); closeModal(true); state.svcTab='agents'; render(); toast('Service profile linked to '+insLabel(ins));
+      return;
+    }
+
+    if(source==='new-ins'){
+      const company=formVal(f,'company');
+      const first=formVal(f,'first'), last=formVal(f,'last');
+      if(!company){ toast('A company name is needed.'); return; }
+      if(!first && !last){ toast('Add the installer’s name.'); return; }
+      const co=ensureCompany(company,{tier:'Authorised installer', city, state, country:'Australia', phone:formVal(f,'phone'), email:formVal(f,'email')});
+      const ins={id:'i_'+now.toString(36), company:co?co.name:company, companyId:co?co.id:'',
+        tier:'Authorised installer', first, last, contact:(first+' '+last).trim(), role:role||'Service technician',
+        phone:formVal(f,'phone'), email:formVal(f,'email'), city, state, country:'Australia',
+        accredited:'No', trainedAt:'', contractTo:'', createdAt:now,
+        serviceTech:'Yes', serviceStatus:status, servicePostcodes:postcodes, serviceProducts:products,
+        serviceCallout:callout, serviceHourly:hourly, serviceFixed:fixed, serviceTravel:travel, serviceNotes:notes};
+      DB.installers.push(ins);
+      save(); closeModal(true); state.svcTab='agents'; render(); toast('Installer added to the service network');
+      return;
+    }
+
     const name=formVal(f,'name');
-    if(!name){ toast('Give the service agent a display name.'); return; }
-    let a=id? byId.agent(id):null;
-    if(!a){ a={id:uid('ag'), createdAt:now}; DB.serviceAgents.unshift(a); }
+    if(!name){ toast('Give the service person a display name.'); return; }
+    let a=rawId&&rawId.indexOf('agent:')===0? byId.agent(rawId.slice(6)) : null;
+    if(!a){ a={id:uid('ag'), installerId:'', companyId:'', createdAt:now}; DB.serviceAgents.unshift(a); }
     a.name=name;
     a.company=formVal(f,'company');
     a.contact=formVal(f,'contact');
-    a.role=formVal(f,'role');
+    a.role=role;
     a.phone=formVal(f,'phone');
     a.email=formVal(f,'email');
-    a.city=formVal(f,'city');
-    a.state=formVal(f,'state');
-    a.postcodes=cleanPostcodes(formVal(f,'postcodes'));
-    a.products=cleanList(formVal(f,'products').split(','));
-    a.status=formVal(f,'status')||'Active';
-    a.callout=Math.max(0,Number(formVal(f,'callout'))||0);
-    a.hourly=Math.max(0,Number(formVal(f,'hourly'))||0);
-    a.fixed=Math.max(0,Number(formVal(f,'fixed'))||0);
-    a.travel=Math.max(0,Number(formVal(f,'travel'))||0);
-    a.notes=formVal(f,'notes');
+    a.city=city;
+    a.state=state;
+    a.postcodes=postcodes;
+    a.products=products;
+    a.status=status;
+    a.callout=callout;
+    a.hourly=hourly;
+    a.fixed=fixed;
+    a.travel=travel;
+    a.notes=notes;
     a.updatedAt=now;
-    save(); closeModal(true); state.svcTab='agents'; render(); toast(id?'Service agent saved':'Service agent added');
+    save(); closeModal(true); state.svcTab='agents'; render(); toast(a.id?'Service person saved':'Service person added');
     return;
   }
 
@@ -5828,6 +6002,22 @@ document.addEventListener('change', function(e){
     if(c) loggedAction(c,'Field work','Service desk','Job order '+j.ref+' moved to '+j.status+'.');
     save(); render(); return;
   }
+  if(role==='svcToggle'){
+    const panel=el.closest('form')? el.closest('form').querySelector('[data-panel-svc]') : null;
+    if(panel){
+      panel.hidden=el.value!=='Yes';
+      panel.querySelectorAll('input,select,textarea').forEach(el2=>{ el2.disabled=panel.hidden; });
+    }
+    return;
+  }
+  if(role==='svcSource'){
+    const form=el.closest('form'); if(!form) return;
+    form.querySelectorAll('[data-panel-source]').forEach(p=>{
+      p.hidden=p.dataset.panelSource!==el.value;
+      p.querySelectorAll('input,select,textarea').forEach(el2=>{ el2.disabled=p.hidden; });
+    });
+    return;
+  }
   if(role==='stageSel'){ moveStage(el.dataset.id, el.value); return; }
 });
 document.addEventListener('change', function(e){
@@ -5996,10 +6186,10 @@ function exportEnqCSV(){
   toast('Enquiries exported');
 }
 function exportInsCSV(){
-  const head=['Company','Subcontracted to','First name','Last name','Phone','Email','Role','Tier','Accredited','Training completed','City','State','Country','Open cases','Cases all time','Last contact'];
+  const head=['Company','Subcontracted to','First name','Last name','Phone','Email','Role','Tier','Accredited','Training completed','City','State','Country','Service tech','Service postcodes','Callout','Hourly','Fixed job','Travel','Open cases','Cases all time','Last contact'];
   const rows=DB.installers.slice().sort((a,b)=>companyNameOf(a).localeCompare(companyNameOf(b))||insFullName(a).localeCompare(insFullName(b))).map(i=>[
     companyNameOf(i),(i.contractTo&&i.contractTo!==i.companyId)?compName(i.contractTo):'',i.first,i.last,i.phone,i.email,i.role,i.tier,i.accredited||'No',i.trainedAt||'',
-    i.city,i.state,i.country,
+    i.city,i.state,i.country, i.serviceTech||'No', (i.servicePostcodes||[]).join(', '), i.serviceCallout||0, i.serviceHourly||0, i.serviceFixed||0, i.serviceTravel||0,
     DB.cases.filter(c=>c.installerId===i.id && c.stage!=='Closed').length,
     DB.cases.filter(c=>c.installerId===i.id).length,
     stroke(lastTouch(i.id))
