@@ -320,6 +320,8 @@ textarea.inp{height:auto;min-height:76px;padding:9px 10px;resize:vertical;line-h
 .diagram-top h3{font-size:13.5px;line-height:1.3;margin-top:2px}
 .diagram-frame{background:#F7FAFA;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2);padding:5px;overflow-x:auto}
 .diagram-frame svg{display:block;width:100%;height:auto}
+.diagram-frame img{display:block;width:100%;height:auto;border-radius:var(--r)}
+.diagram-image-placeholder{display:flex;align-items:center;justify-content:center;min-height:160px;padding:18px;text-align:center;color:var(--ink3);font-size:12px}
 @media(max-width:739px){.diagram-frame svg{width:720px;max-width:none}}
 .diagram-summary{font-size:11.5px;color:var(--ink3);line-height:1.5;padding:8px 12px 0;margin:0;flex:1}
 .diagram-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 12px 11px}
@@ -549,6 +551,10 @@ function load(){
       DB.enquiries = p.enquiries||[];
       DB.docs = p.docs||[];
       DB.quickReplies = p.quickReplies||[];
+      DB.replyCats = Array.isArray(p.replyCats) ? p.replyCats : [];
+      DB.playbooks = p.playbooks||[];
+      DB.alarms = p.alarms||[];
+      DB.diagrams = p.diagrams||[];
       normalizeDB();
       return true;
     }
@@ -617,6 +623,28 @@ function normalizeDB(){
     r.createdAt=Number(r.createdAt)||Number(r.updatedAt)||Date.now();
     r.updatedAt=Number(r.updatedAt)||r.createdAt;
   });
+  const cleanList=v=>Array.isArray(v)? v.map(x=>String(x||'').trim()).filter(Boolean):[];
+  DB.playbooks=(Array.isArray(DB.playbooks)? DB.playbooks:[]).map(b=>{
+    b=Object.assign({id:'',title:'',fam:'any',cats:[],sev:'Advice',symptom:'',checks:[],stop:'',escalate:'',topics:[],custom:true}, b);
+    b.cats=cleanList(b.cats); b.checks=cleanList(b.checks); b.topics=cleanList(b.topics);
+    if(['one','three','bat','any'].indexOf(b.fam)<0) b.fam='any';
+    if(['Field','Remote','Advice'].indexOf(b.sev)<0) b.sev='Advice';
+    return b;
+  }).filter(b=>b.id&&b.title&&b.checks.length);
+  DB.alarms=(Array.isArray(DB.alarms)? DB.alarms:[]).map(a=>{
+    if(Array.isArray(a)){
+      const meta=a[4]||{};
+      return [String(a[0]||''),String(a[1]||'Other'),String(a[2]||''),String(a[3]||''),Object.assign({custom:true,id:meta.id||''},meta)];
+    }
+    a=Object.assign({id:'',code:'',group:'Other',meaning:'',action:'',custom:true},a);
+    return [a.code,a.group,a.meaning,a.action,{custom:true,id:a.id}];
+  }).filter(a=>a[0]&&a[2]&&a[3]);
+  DB.diagrams=(Array.isArray(DB.diagrams)? DB.diagrams:[]).map(d=>{
+    d=Object.assign({id:'',title:'',tag:'Other',products:['all'],summary:'',custom:true,size:0,at:0}, d);
+    d.products=cleanList(d.products);
+    if(!d.products.length) d.products=['all'];
+    return d;
+  }).filter(d=>d.id&&d.title);
   DB.cases=(Array.isArray(DB.cases)? DB.cases:[]).map(c=>{
     c.system=Object.assign({}, c.system||{});
     c.site=Object.assign({}, c.site||{});
@@ -789,6 +817,10 @@ function applyRestore(obj,label){
   DB.companies=d.companies||[];
   DB.docs=d.docs||[];
   DB.quickReplies=d.quickReplies||[];
+  DB.replyCats=Array.isArray(d.replyCats)?d.replyCats:[];
+  DB.playbooks=d.playbooks||[];
+  DB.alarms=d.alarms||[];
+  DB.diagrams=d.diagrams||[];
   DB.settings=Object.assign(DB.settings, d.settings||{});
   DB.settings.sla=Object.assign(DB.settings.sla||{}, (d.settings&&d.settings.sla)||{});
   normalizeDB();
@@ -1256,6 +1288,9 @@ const KB_PLAYBOOKS=[
 
 const DOC_TYPES=['Installation manual','User manual','Warranty policy','Datasheet','Quick guide','Firmware notes','Test report','Other'];
 const KB_ALARM_TAG={Grid:'b-blue',PV:'b-teal',Battery:'b-violet',Isolation:'b-watch',Thermal:'b-watch',Hardware:'b-risk',Comms:'b-idle'};
+const ALARM_GROUPS=['Grid','PV','Battery','Isolation','Thermal','Hardware','Comms'];
+const PB_FAMS=[['any','All products'],['one','Vision one'],['three','Vision three'],['bat','Battery vision 2.1']];
+const PB_SEVS=['Field','Remote','Advice'];
 const KB_ALARMS=[
 ['Grid Lost Fault','Grid','Grid supply lost or outside the islanding window.','Reconnects when the grid returns. If the street has power, check the AC breaker, grid terminals and the export limit.'],
 ['Grid Volt Fault','Grid','Grid voltage outside the AS/NZS 4777.2 window.','Wait for the network to settle; if it repeats at normal voltage, log a meter reading and check the grid code profile.'],
@@ -1313,11 +1348,12 @@ const KB_ALARMS=[
 ['RDSP SPI Fault','Hardware','Slave communication fault.','Escalate to Product support.'],
 ['RDSP Smpl Fault','Hardware','Slave sampling circuit fault.','Escalate to Product support.']
 ];
+function kbAlarms(){ return [...KB_ALARMS, ...(DB.alarms||[])]; }
 function kbAlarm(code){
   const s=String(code||'').trim().toLowerCase();
   if(!s) return null;
-  return KB_ALARMS.find(a=>a[0].toLowerCase()===s) ||
-    (s.length>=6? KB_ALARMS.find(a=>a[0].toLowerCase().indexOf(s)>-1) : null);
+  return kbAlarms().find(a=>a[0].toLowerCase()===s) ||
+    (s.length>=6? kbAlarms().find(a=>a[0].toLowerCase().indexOf(s)>-1) : null);
 }
 function copyPlainText(text, okMsg){
   const done=()=>toast(okMsg||'Copied — ready to paste');
@@ -1369,27 +1405,51 @@ function saveDiagramBlob(blob, rec){
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1200);
 }
+function loadCustomDiagramImages(){
+  $$('[data-diagram][data-image="1"]').forEach(async el=>{
+    const d=kbDiagram(el.dataset.diagram);
+    if(!d||!d.custom) return;
+    try{
+      const blob=await idbGet('diag:'+d.id, IDB_DIAGRAMS);
+      if(!blob){ el.innerHTML='<div class="diagram-image-placeholder">The image is not in this browser any more. Add the diagram again.</div>'; return; }
+      const url=URL.createObjectURL(blob);
+      el.innerHTML='<img src="'+url+'" alt="'+esc(d.title)+'">';
+      setTimeout(()=>URL.revokeObjectURL(url),120000);
+    }catch(err){
+      el.innerHTML='<div class="diagram-image-placeholder">Could not load this custom diagram.</div>';
+    }
+  });
+}
+async function diagramBlob(rec){
+  if(rec.custom){
+    const blob=await idbGet('diag:'+rec.id, IDB_DIAGRAMS);
+    if(!blob) throw new Error('missing-diagram-image');
+    return blob;
+  }
+  const svg=document.querySelector('[data-diagram="'+rec.id+'"] svg');
+  if(!svg) throw new Error('missing-diagram-svg');
+  return diagramPng(svg);
+}
 async function copyDiagramImage(id){
-  const rec=KB_DIAGRAMS.find(d=>d.id===id);
-  const svg=document.querySelector('[data-diagram="'+id+'"] svg');
-  if(!rec || !svg){ toast('That diagram is not on screen — open the Diagrams tab and try again.'); return; }
-  let png;
-  try{ png=await diagramPng(svg); }catch(err){ toast('Could not render that diagram. Use Download PNG instead.'); return; }
+  const rec=kbDiagram(id);
+  if(!rec){ toast('That diagram is not on screen — open the Diagrams tab and try again.'); return; }
+  let blob;
+  try{ blob=await diagramBlob(rec); }catch(err){ toast('Could not render that diagram. Use Download PNG instead.'); return; }
+  const type=blob.type||'image/png';
   if(navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem!=='undefined'){
     try{
-      await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
-      toast('PNG copied — paste into WhatsApp or a message');
+      await navigator.clipboard.write([new ClipboardItem({[type]:blob})]);
+      toast('Diagram copied — paste into WhatsApp or a message');
       return;
     }catch(err){}
   }
-  saveDiagramBlob(png, rec);
-  toast('PNG downloaded — attach it to the message');
+  saveDiagramBlob(blob, rec);
+  toast('Diagram downloaded — attach it to the message');
 }
 async function downloadDiagramImage(id){
-  const rec=KB_DIAGRAMS.find(d=>d.id===id);
-  const svg=document.querySelector('[data-diagram="'+id+'"] svg');
-  if(!rec || !svg){ toast('That diagram is not on screen — open the Diagrams tab and try again.'); return; }
-  try{ saveDiagramBlob(await diagramPng(svg), rec); toast('PNG downloaded'); }
+  const rec=kbDiagram(id);
+  if(!rec){ toast('That diagram is not on screen — open the Diagrams tab and try again.'); return; }
+  try{ saveDiagramBlob(await diagramBlob(rec), rec); toast('Diagram downloaded'); }
   catch(err){ toast('Could not render that diagram — try again from the Diagrams tab.'); }
 }
 function alarmCopyText(a, c){
@@ -1543,6 +1603,8 @@ function kbDiagProductLabel(id){
   const p=KB_DIAGRAM_PRODUCTS.find(x=>x[0]===id);
   return p? p[1] : 'All products';
 }
+function kbDiagrams(){ return [...KB_DIAGRAMS, ...(DB.diagrams||[])]; }
+function kbDiagram(id){ return kbDiagrams().find(d=>d.id===id)||null; }
 function dT(x,y,t,size,color,weight,anchor){
   return '<text x="'+x+'" y="'+y+'" font-family="Sora, Segoe UI, sans-serif" font-size="'+(size||13)+'" font-weight="'+(weight||400)+'" fill="'+(color||'#495966')+'"'+(anchor?' text-anchor="'+anchor+'"':'')+'>'+esc(t)+'</text>';
 }
@@ -1779,7 +1841,8 @@ function diagramSvg(id){
 }
 
 function kbProduct(id){ return KB_PRODUCTS.find(p=>p.id===id)||null; }
-function kbPlaybook(id){ return KB_PLAYBOOKS.find(p=>p.id===id)||null; }
+function kbPlaybooks(){ return [...KB_PLAYBOOKS, ...(DB.playbooks||[])]; }
+function kbPlaybook(id){ return kbPlaybooks().find(p=>p.id===id)||null; }
 function kbFamForCase(c){
   const sys=c.system||{};
   const p=kbProductForModel(sys.model);
@@ -1847,7 +1910,7 @@ function setupOptions(sel){
 const PB_NEEDS_BATTERY=['pb_bat','pb_soc','pb_backup','pb_batteryled'];
 function pbFitsConfig(pb,fam,hasBat){
   if(!pb) return false;
-  if(PB_NEEDS_BATTERY.indexOf(pb.id)>-1 && !hasBat) return false;
+  if((PB_NEEDS_BATTERY.indexOf(pb.id)>-1 || pb.needsBat) && !hasBat) return false;
   if(pb.fam==='any') return true;
   if(pb.fam==='bat') return !!hasBat;
   if(pb.fam==='one'||pb.fam==='three') return fam===pb.fam;
@@ -1855,10 +1918,10 @@ function pbFitsConfig(pb,fam,hasBat){
 }
 function kbForCase(c){
   const fam=kbFamForCase(c), cat=(c.fault&&c.fault.category)||'', hasBat=sysHasBattery(c.system);
-  return KB_PLAYBOOKS.filter(p=>p.cats.indexOf(cat)>-1 && pbFitsConfig(p,fam,hasBat)).slice(0,3);
+  return kbPlaybooks().filter(p=>p.cats.indexOf(cat)>-1 && pbFitsConfig(p,fam,hasBat)).slice(0,3);
 }
 function kbForTopic(topic){
-  return KB_PLAYBOOKS.filter(p=>p.topics.indexOf(topic)>-1).slice(0,2);
+  return kbPlaybooks().filter(p=>p.topics.indexOf(topic)>-1).slice(0,2);
 }
 function kbProductForCase(c){
   const fam=kbFamForCase(c);
@@ -2155,6 +2218,7 @@ function render(){
   else html=viewDashboard();
   $('#view').innerHTML=html;
   markTabs();
+  loadCustomDiagramImages();
 }
 
 /* ---------- modal + draft ---------- */
@@ -2958,14 +3022,15 @@ function viewSearch(){
   const comps=DB.companies.filter(c=>hit([c.name,c.tier,c.city,c.state,c.country,c.phone,c.email,c.notes,
     DB.installers.filter(i=>i.companyId===c.id).map(insFullName).join(' ')]))
     .sort((a,b)=>a.name.localeCompare(b.name));
-  const books=KB_PLAYBOOKS.filter(b=>hit([b.title,b.symptom,b.sev,b.cats.join(' '),b.topics.join(' '),b.checks.join(' '),b.stop,b.escalate]));
-  const alarms=KB_ALARMS.filter(a=>hit([a[0],a[1],a[2],a[3]]));
+  const books=kbPlaybooks().filter(b=>hit([b.title,b.symptom,b.sev,b.cats.join(' '),b.topics.join(' '),b.checks.join(' '),b.stop,b.escalate]));
+  const alarms=kbAlarms().filter(a=>hit([a[0],a[1],a[2],a[3]]));
+  const diagrams=kbDiagrams().filter(d=>hit([d.title,d.tag,d.summary,d.products.map(x=>kbDiagProductLabel(x)).join(' ')]));
   const prods=KB_PRODUCTS.filter(p=>hit([p.name,p.kind,p.phase,p.blurb,p.stats.map(s=>s.join(' ')).join(' '),p.variants.rows.map(r=>r.join(' ')).join(' '),p.faults.join(' ')])).slice(0,3);
   const docs=DB.docs.filter(d=>{
     const p=kbProduct(d.product);
     return hit([d.title,d.type,d.version,d.notes,p? p.name:'All products']);
   }).slice(0,4);
-  const total=cases.length+enqs.length+people.length+comps.length+books.length+alarms.length+prods.length+docs.length;
+  const total=cases.length+enqs.length+people.length+comps.length+books.length+alarms.length+diagrams.length+prods.length+docs.length;
   const card=(title,hint,rows)=>rows.length? '<div class="card" style="margin-bottom:12px"><div class="card-h"><h2>'+title+'</h2><span class="hint">'+hint+'</span></div><div class="card-b tight">'+rows.join('')+'</div></div>':'';
   const more=(n,shown,act,label)=> n>shown? '<button class="fbtn" data-act="'+act+'">'+label+' ('+n+')</button>':'';
   const insRow=i=>'<div class="row" data-act="openIns" data-id="'+i.id+'" role="button" tabindex="0">'+
@@ -2978,6 +3043,8 @@ function viewSearch(){
     '<span class="badge b-idle">'+companyCases(c.id).length+' cases</span></div>';
   const prodRow=p=>'<div class="pb" data-act="kbOpenProduct" data-id="'+p.id+'" role="button" tabindex="0">'+
     '<span class="pico">KB</span><span class="ptxt"><span class="ptitle">'+esc(p.name)+'</span><span class="psub">'+esc(p.kind)+' · '+esc(p.phase)+'</span></span></div>';
+  const diagRow=d=>'<div class="pb" data-act="kbTab" data-v="diagrams" role="button" tabindex="0">'+
+    '<span class="pico">D</span><span class="ptxt"><span class="ptitle">'+esc(d.title)+'</span><span class="psub">'+esc(d.tag)+' · '+esc(d.products.map(x=>kbDiagProductLabel(x)).join(' · '))+'</span></span></div>';
   const docsRows=docs.map(d=>'<div class="row" data-act="openDoc" data-id="'+d.id+'" role="button" tabindex="0">'+
     '<span class="pico" style="background:var(--tealw);color:var(--teal);font-size:10px">PDF</span>'+
     '<span class="grow"><b>'+esc(d.title)+'</b><span class="meta">'+esc(d.type)+(d.version? ' · '+esc(d.version):'')+'</span></span>'+
@@ -2991,6 +3058,7 @@ function viewSearch(){
     card('Companies', comps.length+' found', comps.slice(0,4).map(compRow))+
     card('Alarm codes', alarms.length+' found', alarms.slice(0,4).map(a=>kbAlarmRow(a,true)))+
     card('Playbooks', books.length+' found', books.slice(0,4).map(kbPlayRow))+
+    card('Diagrams', diagrams.length+' found', diagrams.slice(0,4).map(diagRow))+
     card('Products', prods.length+' found', prods.map(prodRow))+
     card('Documents', docs.length+' found', docsRows);
 }
@@ -3557,7 +3625,7 @@ function kbProductPage(id){
   const p=kbProduct(id);
   if(!p) return '<div class="pg-head"><div><h1>Product not found</h1></div></div>'+emptyBox('That product is not in the catalogue','Go back to the Knowledge tab.');
   const docs=(DB.docs||[]).filter(d=>d.product===p.id || d.product==='all');
-  const plays=KB_PLAYBOOKS.filter(b=>b.cats.some(x=>p.faults.indexOf(x)>-1) &&
+  const plays=kbPlaybooks().filter(b=>b.cats.some(x=>p.faults.indexOf(x)>-1) &&
     (b.fam==='any' || (p.id==='bat21'&&b.fam==='bat') || (p.id==='visone'&&b.fam==='one') || (p.id==='visthree'&&b.fam==='three')));
   return ''+
   '<div class="pg-head"><div><a class="lnk" href="#/knowledge" style="font-size:11.5px">← Knowledge</a><h1 style="margin-top:5px">'+esc(p.name)+'</h1>'+
@@ -3588,42 +3656,47 @@ function kbProductPage(id){
 }
 
 function kbPlayRow(b){
+  const del=b.custom? '<button class="copybtn" type="button" data-act="delPlaybook" data-id="'+esc(b.id)+'">Delete</button>':'';
   return '<div class="pb" data-act="kbOpenPlaybook" data-id="'+b.id+'" role="button" tabindex="0">'+
     '<span class="pico">'+esc(b.fam==='bat'?'B':b.fam==='one'?'1φ':b.fam==='three'?'3φ':'KB')+'</span>'+
     '<span class="ptxt"><span class="ptitle">'+esc(b.title)+'</span>'+
       '<span class="psub">'+esc(b.sev)+' · '+esc(b.cats.join(', '))+'</span></span>'+
-    '<span class="pb-acts"><button class="copybtn" type="button" data-act="copyPlaybook" data-v="'+b.id+'">Copy</button>'+
+    '<span class="pb-acts"><button class="copybtn" type="button" data-act="copyPlaybook" data-v="'+b.id+'">Copy</button>'+del+
       '<span class="badge '+(b.sev==='Field'?'b-watch':b.sev==='Remote'?'b-teal':'b-idle')+'">'+esc(b.sev)+'</span></span>'+
   '</div>';
 }
 
 function kbFaultsBody(){
   const q=kbQ();
-  const list=KB_PLAYBOOKS.filter(b=>kbHit([b.title,b.symptom,b.cats.join(' '),b.checks.join(' '),b.fam,b.topics.join(' ')].join(' ')));
+  const all=kbPlaybooks();
+  const list=all.filter(b=>kbHit([b.title,b.symptom,b.cats.join(' '),b.checks.join(' '),b.fam,b.topics.join(' ')].join(' ')));
   if(!list.length) return emptyBox('No playbook matches','Search a symptom, an error family or a product.');
-  return '<div class="card"><div class="ch"><h3>Fault playbooks</h3><span class="ref">'+list.length+' of '+KB_PLAYBOOKS.length+'</span></div>'+
+  return '<div class="card"><div class="ch"><h3>Fault playbooks</h3><span class="ref">'+list.length+' of '+all.length+'</span><button class="btn btn-p" data-act="newPlaybook">New playbook</button></div>'+
     list.map(b=>kbPlayRow(b)).join('')+'</div>'+
-    '<p class="hint" style="margin-top:10px">Each playbook is written for the desk: checks the installer can run on site, a clear stop point, and what to send when it is escalated. Copy sends the whole sequence as a plain-text message for the installer.</p>';
+    '<p class="hint" style="margin-top:10px">Each playbook is written for the desk: checks the installer can run on site, a clear stop point, and what to send when it is escalated. Copy sends the whole sequence as a plain-text message for the installer. New playbooks are stored in this browser until exported.</p>';
 }
 
 function kbAlarmRow(a, clickable){
+  const meta=a[4]||{};
   const attrs=clickable? ' data-act="kbAlarmOpen" data-v="'+esc(a[0])+'" role="button" tabindex="0" style="cursor:pointer"' : '';
+  const del=meta.custom&&meta.id? '<button class="copybtn" type="button" data-act="delAlarm" data-id="'+esc(meta.id)+'">Delete</button>':'';
   return '<div class="arow"'+attrs+'>'+
     '<div><div class="acode">'+esc(a[0])+'</div><div class="acode-tools">'+
-      '<span class="badge '+KB_ALARM_TAG[a[1]]+'">'+esc(a[1])+'</span>'+
-      '<button class="copybtn" type="button" data-act="copyAlarm" data-v="'+esc(a[0])+'">Copy</button></div></div>'+
+      '<span class="badge '+(KB_ALARM_TAG[a[1]]||'b-idle')+'">'+esc(a[1])+'</span>'+
+      '<button class="copybtn" type="button" data-act="copyAlarm" data-v="'+esc(a[0])+'">Copy</button>'+del+'</div></div>'+
     '<div><div class="amean">'+esc(a[2])+'</div><div class="aact">'+esc(a[3])+'</div></div>'+
   '</div>';
 }
 function kbCodesBody(){
   const q=kbQ();
   const g=state.kbAlarmGrp;
-  const groups=['all'].concat(KB_ALARMS.map(a=>a[1]).filter((x,i,arr)=>arr.indexOf(x)===i));
-  let list=KB_ALARMS.filter(a=>g==='all'||a[1]===g);
+  const all=kbAlarms();
+  const groups=['all'].concat(all.map(a=>a[1]).filter((x,i,arr)=>arr.indexOf(x)===i));
+  let list=all.filter(a=>g==='all'||a[1]===g);
   if(q) list=list.filter(a=>kbHit([a[0],a[1],a[2],a[3]].join(' ')));
   const chip=(v,lab)=>'<button class="fbtn" data-act="kbAlarmGrp" data-v="'+esc(v)+'"'+(g===v?' style="background:var(--teal);color:#fff;border-color:var(--teal)"':'')+'>'+esc(lab)+'</button>';
   return ''+
-  '<div class="card"><div class="ch"><h3>Alarm codes</h3><span class="ref">'+list.length+' of '+KB_ALARMS.length+'</span></div>'+
+  '<div class="card"><div class="ch"><h3>Alarm codes</h3><span class="ref">'+list.length+' of '+all.length+'</span><button class="btn btn-p" data-act="newAlarm">New code</button></div>'+
     '<div class="filterbar" style="margin:0 0 4px;border-bottom:1px solid var(--line2);padding-bottom:8px">'+chip('all','All groups')+groups.slice(1).map(x=>chip(x,x)).join('')+'</div>'+
     (list.length? list.map(a=>kbAlarmRow(a,false)).join('') : emptyBox('No code matches that search','Try the code name as the inverter displays it, for example Iso Fault or BMS Lost.'))+
   '</div>'+
@@ -3642,11 +3715,12 @@ function kbPlaybookPage(id){
   const b=kbPlaybook(id);
   if(!b) return '<div class="pg-head"><div><h1>Playbook not found</h1></div></div>'+emptyBox('That article is not in the knowledge base','Go back to the Knowledge tab.');
   const prods=KB_PRODUCTS.filter(p=>(p.id==='bat21'&&b.fam==='bat')||(p.id==='visone'&&b.fam==='one')||(p.id==='visthree'&&b.fam==='three'));
+  const del=b.custom? '<button class="btn" data-act="delPlaybook" data-id="'+esc(b.id)+'">Delete</button>':'';
   return ''+
   '<div class="pg-head"><div><a class="lnk" href="#/knowledge" data-act="kbTab" data-v="faults" style="font-size:11.5px">← Troubleshooting</a>'+
     '<h1 style="margin-top:5px">'+esc(b.title)+'</h1>'+
     '<p class="sub">'+esc(kbFamLabel(b.fam))+' · '+esc(b.cats.join(', '))+'</p></div>'+
-    '<div class="pg-actions"><button class="btn" data-act="kbTab" data-v="faults">All playbooks</button><button class="btn" data-act="copyPlaybook" data-v="'+b.id+'">Copy steps</button><button class="btn btn-p" data-act="caseFromPlaybook" data-id="'+b.id+'">Log case with these checks</button></div></div>'+
+    '<div class="pg-actions"><button class="btn" data-act="kbTab" data-v="faults">All playbooks</button>'+del+'<button class="btn" data-act="copyPlaybook" data-v="'+b.id+'">Copy steps</button><button class="btn btn-p" data-act="caseFromPlaybook" data-id="'+b.id+'">Log case with these checks</button></div></div>'+
 
   '<div class="card" style="margin-bottom:12px"><div class="ch"><h3>What the installer reports</h3><span class="badge '+(b.sev==='Field'?'b-watch':b.sev==='Remote'?'b-teal':'b-idle')+'">'+esc(b.sev)+'</span></div>'+
     '<p style="font-size:12.5px;color:var(--ink2);line-height:1.6">'+esc(b.symptom)+'</p></div>'+
@@ -3739,14 +3813,17 @@ function kbDocRow(d){
 function kbDiagramCard(d){
   const prods=d.products.map(p=>kbDiagProductLabel(p)).join(' · ');
   const badge=d.products.length===1? kbDiagProductLabel(d.products[0]) : d.products.length+' products';
+  const placeholder=d.custom? '<div class="diagram-image-placeholder">Loading custom diagram…</div>' : diagramSvg(d.id);
+  const del=d.custom? '<button class="fbtn" data-act="delDiagram" data-id="'+esc(d.id)+'">Delete</button>':'';
   return '<div class="diagram-card">'+
     '<div class="diagram-top"><div><div class="diagram-tag">'+esc(d.tag)+'</div><h3>'+esc(d.title)+'</h3></div>'+
       '<span class="badge b-idle">'+esc(badge)+'</span></div>'+
-    '<div class="diagram-frame" data-diagram="'+esc(d.id)+'">'+diagramSvg(d.id)+'</div>'+
+    '<div class="diagram-frame" data-diagram="'+esc(d.id)+'"'+(d.custom?' data-image="1"':'')+'>'+placeholder+'</div>'+
     '<p class="diagram-summary">'+esc(d.summary)+'</p>'+
     '<div class="diagram-actions">'+
       '<button class="btn btn-p" data-act="copyDiagram" data-id="'+esc(d.id)+'">Copy PNG</button>'+
       '<button class="btn" data-act="downloadDiagram" data-id="'+esc(d.id)+'">Download PNG</button>'+
+      del+
       '<span class="diagram-prod">'+esc(prods)+'</span>'+
     '</div></div>';
 }
@@ -3818,18 +3895,19 @@ function kbRepliesBody(){
 
 function kbDiagramsBody(){
   const q=kbQ(), p=state.kbDiagProd;
-  let list=KB_DIAGRAMS.filter(d=>p==='all' || d.products.indexOf(p)>-1);
+  const all=kbDiagrams();
+  let list=all.filter(d=>p==='all' || (d.products.indexOf('all')<0 && d.products.indexOf(p)>-1));
   if(q) list=list.filter(d=>kbHit([d.title,d.tag,d.summary,d.products.map(x=>kbDiagProductLabel(x)).join(' ')].join(' ')));
   const chip=(v,label)=>{
     const on=p===v;
     return '<button class="fbtn" data-act="kbDiagProd" data-v="'+esc(v)+'"'+(on?' style="background:var(--teal);color:#fff;border-color:var(--teal)"':'')+'>'+esc(label)+'</button>';
   };
-  return '<div class="card"><div class="ch"><h3>Diagram library</h3><span class="ref">'+list.length+' of '+KB_DIAGRAMS.length+'</span></div>'+
+  return '<div class="card"><div class="ch"><h3>Diagram library</h3><span class="ref">'+list.length+' of '+all.length+'</span><button class="btn btn-p" data-act="newDiagram">New diagram</button></div>'+
     '<div class="filterbar" style="margin:0 0 9px;border-bottom:1px solid var(--line2);padding-bottom:9px">'+
       KB_DIAGRAM_PRODUCTS.map(([id,label])=>chip(id,label)).join('')+
     '</div>'+
     (list.length? '<div class="diagram-grid">'+list.map(d=>kbDiagramCard(d)).join('')+'</div>' : emptyBox('No diagrams match that filter','Try another product, or clear the search. Diagrams cover power flow, metering, PV strings, battery, backup and isolation.'))+
-    '<p class="hint" style="margin:12px 0 0">Copy PNG puts the diagram on the clipboard at 2× size for WhatsApp Web or a message draft. If the browser blocks image clipboard access, use Download PNG and attach it. Diagrams are schematic aids, not a substitute for the installation guide.</p>'+
+    '<p class="hint" style="margin:12px 0 0">Copy PNG puts the diagram on the clipboard at 2× size for WhatsApp Web or a message draft. If the browser blocks image clipboard access, use Download PNG and attach it. Uploaded diagrams are stored in this browser and should be backed up from Data. Diagrams are schematic aids, not a substitute for the installation guide.</p>'+
   '</div>';
 }
 
@@ -4233,7 +4311,7 @@ function tshootMatch(v){
       }
     }
   } else if(v.cat && v.cat!=='Other'){
-    const strict=KB_PLAYBOOKS.filter(p=>p.cats.indexOf(v.cat)>-1 && pbFitsConfig(p,fam,hasBat));
+    const strict=kbPlaybooks().filter(p=>p.cats.indexOf(v.cat)>-1 && pbFitsConfig(p,fam,hasBat));
     pb=strict[0]||null;
     if(pb) source='fault category · '+v.cat;
     else note='No checklist in the knowledge base is relevant to this product and site setup for “'+v.cat+'”.';
@@ -4416,7 +4494,7 @@ function caseFormHTML(id, insId, enqId, compId, playbookId){
       fld('Category', '<select class="inp" name="category">'+catOptionsFor(cat, sys.model, setup0, true)+'</select>')+
       fld('Error code', '<input class="inp" name="code" list="kbAlarmList" value="'+esc(f.code||'')+'" placeholder="BMS Lost, Iso Fault…">')+
     '</div>'+
-    '<datalist id="kbAlarmList">'+KB_ALARMS.map(a=>'<option value="'+esc(a[0])+'"></option>').join('')+'</datalist>'+
+    '<datalist id="kbAlarmList">'+kbAlarms().map(a=>'<option value="'+esc(a[0])+'"></option>').join('')+'</datalist>'+
     '<div class="ts-wrap" data-role="tshoot"></div>'+
     fld('What happened', '<textarea class="inp" name="description" rows="4" placeholder="What the installer or customer reported, and what has been tried">'+esc(desc)+'</textarea>')+
     '<details style="margin-top:2px"><summary style="cursor:pointer;font-size:11.5px;font-weight:600;color:var(--ink2);padding:6px 0">Resolution (optional)</summary>'+
@@ -4454,7 +4532,7 @@ function catOptionsFor(sel, model, setup, keep){
   if(known){
     const sys={model:model, setup:setup};
     const fam=kbFamForCase({system:sys}), hasBat=sysHasBattery(sys);
-    list=CATEGORIES.filter(c=>c==='Other'|| KB_PLAYBOOKS.some(p=>p.cats.indexOf(c)>-1 && pbFitsConfig(p,fam,hasBat)));
+    list=CATEGORIES.filter(c=>c==='Other'|| kbPlaybooks().some(p=>p.cats.indexOf(c)>-1 && pbFitsConfig(p,fam,hasBat)));
   }
   if(list.indexOf(sel)<0){ if(keep) list=list.concat([sel]); else sel='Other'; }
   return list.map(k=>opt(k,sel)).join('');
@@ -4803,6 +4881,12 @@ const ACT={
   newDoc(t){ openDocForm(t.dataset.prod||''); },
   openDoc(t){ openStoredDoc(t.dataset.id); },
   delDoc(t){ deleteDoc(t.dataset.id); },
+  newPlaybook(){ openPlaybookForm(); },
+  delPlaybook(t){ deletePlaybook(t.dataset.id); },
+  newAlarm(){ openAlarmForm(); },
+  delAlarm(t){ deleteAlarm(t.dataset.id); },
+  newDiagram(){ openDiagramForm(); },
+  delDiagram(t){ deleteDiagram(t.dataset.id); },
   caseFromProduct(){ openCaseForm(); },
   caseFromPlaybook(t){ openCaseForm(null, null, null, null, t.dataset.id); },
   caseView(t){ state.caseView=t.dataset.v; render(); },
@@ -4883,6 +4967,96 @@ function docFormHTML(prod){
   '</form>';
 }
 function openDocForm(prod){ modal('Add a document', docFormHTML(prod||''), {focus:false}); }
+
+function playbookFormHTML(){
+  return '<form data-form="playbook">'+
+    '<div class="frow two">'+
+      fld('Title','<input class="inp" name="title" required maxlength="140" placeholder="e.g. Battery SOC alarm on vision one 8.0">')+
+      fld('Applies to','<select class="inp" name="fam">'+PB_FAMS.map(([v,label])=>opt(v,label)).join('')+'</select>')+
+    '</div>'+
+    '<div class="frow two">'+
+      fld('Severity','<select class="inp" name="sev">'+PB_SEVS.map(s=>opt(s,s)).join('')+'</select>')+
+      fld('Fault categories (comma separated)','<input class="inp" name="cats" maxlength="180" placeholder="e.g. Battery, BMS Lost, SOC">')+
+    '</div>'+
+    fld('What the installer reports','<textarea class="inp" name="symptom" rows="3" maxlength="1200" placeholder="Symptoms, readings or display messages that identify this issue"></textarea>')+
+    fld('Checks, one per line','<textarea class="inp" name="checks" rows="8" required maxlength="5000" placeholder="1. Measure the DC voltage&#10;2. Check the CAN cable&#10;3. Photograph the display"></textarea>')+
+    '<div class="frow two">'+
+      fld('Stop point','<textarea class="inp" name="stop" rows="3" maxlength="1000" placeholder="When the desk should stop field troubleshooting and escalate"></textarea>')+
+      fld('Escalate with','<textarea class="inp" name="escalate" rows="3" maxlength="1000" placeholder="Serial number, readings, photos or other evidence to send"></textarea>')+
+    '</div>'+
+    fld('Search topics (comma separated)','<input class="inp" name="topics" maxlength="180" placeholder="e.g. battery, SOC, CAN, backup">')+
+    '<label class="field"><span><input type="checkbox" name="needsBat"> Applies only when a battery is installed</span></label>'+
+    '<p class="hint">Built-in playbooks remain read-only. Saved playbooks are stored in this browser and appear in search, product pages and case recommendations.</p>'+
+    '<div style="display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap">'+
+      '<button class="btn btn-p" type="submit">Save playbook</button>'+
+      '<button class="btn" type="button" data-act="closeModal">Cancel</button>'+
+    '</div>'+
+  '</form>';
+}
+function openPlaybookForm(){ modal('Add fault playbook', playbookFormHTML(), {focus:true}); }
+function deletePlaybook(id){
+  const b=(DB.playbooks||[]).find(x=>x.id===id);
+  if(!b) return;
+  if(!confirm('Remove "'+b.title+'" from the playbook library?\n\nA snapshot is taken first.')) return;
+  takeSnapshot('manual');
+  DB.playbooks=DB.playbooks.filter(x=>x.id!==id);
+  save(); render(); toast('Playbook removed');
+}
+
+function alarmFormHTML(){
+  return '<form data-form="alarm">'+
+    '<div class="frow two">'+
+      fld('Alarm code / name','<input class="inp" name="code" required maxlength="120" placeholder="e.g. BMS Lost">')+
+      fld('Group','<select class="inp" name="group">'+ALARM_GROUPS.map(g=>opt(g,g)).join('')+'</select>')+
+    '</div>'+
+    fld('Meaning','<textarea class="inp" name="meaning" rows="3" required maxlength="1200" placeholder="What the alarm means on site"></textarea>')+
+    fld('First checks and action','<textarea class="inp" name="action" rows="6" required maxlength="3000" placeholder="Plain steps the service team can copy to the installer"></textarea>')+
+    '<p class="hint">The saved code appears in alarm search, case alarm cards and the copy-to-message action.</p>'+
+    '<div style="display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap">'+
+      '<button class="btn btn-p" type="submit">Save alarm code</button>'+
+      '<button class="btn" type="button" data-act="closeModal">Cancel</button>'+
+    '</div>'+
+  '</form>';
+}
+function openAlarmForm(){ modal('Add alarm code', alarmFormHTML(), {focus:true}); }
+function deleteAlarm(id){
+  const a=(DB.alarms||[]).find(x=>{ const meta=x[4]||{}; return meta.id===id; });
+  if(!a) return;
+  if(!confirm('Remove "'+a[0]+'" from the alarm code library?\n\nA snapshot is taken first.')) return;
+  takeSnapshot('manual');
+  DB.alarms=DB.alarms.filter(x=>{ const meta=x[4]||{}; return meta.id!==id; });
+  save(); render(); toast('Alarm code removed');
+}
+
+function diagramFormHTML(){
+  const boxes=KB_DIAGRAM_PRODUCTS.map(([id,label])=>
+    '<label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink2)"><input type="checkbox" name="products" value="'+id+'"> '+esc(label)+'</label>').join('');
+  return '<form data-form="diagram">'+
+    '<div class="frow two">'+
+      fld('Title','<input class="inp" name="title" required maxlength="140" placeholder="e.g. Vision one battery DIP address wiring">')+
+      fld('Diagram tag','<input class="inp" name="tag" maxlength="60" placeholder="e.g. Battery wiring, AC, PV, Metering">')+
+    '</div>'+
+    fld('Products','<div style="display:flex;gap:14px;flex-wrap:wrap;padding-top:2px">'+boxes+'</div>')+
+    fld('Summary','<textarea class="inp" name="summary" rows="3" maxlength="1200" placeholder="When to send this diagram and what it shows"></textarea>')+
+    fld('Image','<input class="inp" type="file" name="file" accept="image/png,image/jpeg,image/webp,image/svg+xml">')+
+    '<p class="hint">PNG or JPEG works best for WhatsApp and SMS. The image is stored in this browser; back it up in Data if you need to move to another computer.</p>'+
+    '<div style="display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap">'+
+      '<button class="btn btn-p" type="submit">Save diagram</button>'+
+      '<button class="btn" type="button" data-act="closeModal">Cancel</button>'+
+    '</div>'+
+  '</form>';
+}
+function openDiagramForm(){ modal('Add diagram', diagramFormHTML(), {focus:false}); }
+async function deleteDiagram(id){
+  const d=(DB.diagrams||[]).find(x=>x.id===id);
+  if(!d) return;
+  if(!confirm('Remove "'+d.title+'" from the diagram library?\n\nThe stored image is deleted from this browser.')) return;
+  takeSnapshot('manual');
+  DB.diagrams=DB.diagrams.filter(x=>x.id!==id);
+  save();
+  idbDel('diag:'+id, IDB_DIAGRAMS).catch(()=>{});
+  render(); toast('Diagram removed');
+}
 
 async function openStoredDoc(id){
   const rec=(DB.docs||[]).find(d=>d.id===id);
@@ -5142,6 +5316,63 @@ document.addEventListener('submit', async function(e){
     r.updatedAt=now;
     save(); closeModal(true); state.kbTab='replies'; render();
     toast(id? 'Quick reply updated' : 'Quick reply saved');
+    return;
+  }
+
+  if(kind==='playbook'){
+    const title=formVal(f,'title');
+    const symptom=formVal(f,'symptom');
+    const stop=formVal(f,'stop');
+    const escalate=formVal(f,'escalate');
+    const checks=formVal(f,'checks').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    const csv=name=>formVal(f,name).split(',').map(x=>x.trim()).filter(Boolean);
+    if(!title){ toast('Give the playbook a title.'); return; }
+    if(!checks.length){ toast('Add at least one check, one per line.'); return; }
+    const nb=f.querySelector('[name="needsBat"]');
+    DB.playbooks.unshift({
+      id:uid('pbc'), title:title, fam:formVal(f,'fam')||'any', sev:formVal(f,'sev')||'Advice',
+      cats:csv('cats'), symptom:symptom, checks:checks, stop:stop, escalate:escalate,
+      topics:csv('topics'), needsBat:!!(nb&&nb.checked), custom:true, createdAt:Date.now()
+    });
+    save(); closeModal(true); state.kbTab='faults'; render(); toast('Playbook saved');
+    return;
+  }
+
+  if(kind==='alarm'){
+    const code=formVal(f,'code');
+    const group=formVal(f,'group')||'Other';
+    const meaning=formVal(f,'meaning');
+    const action=formVal(f,'action');
+    if(!code){ toast('Add the alarm code or name.'); return; }
+    if(!meaning){ toast('Add what the alarm means.'); return; }
+    if(!action){ toast('Add the first checks or action.'); return; }
+    DB.alarms.push([code,group,meaning,action,{custom:true,id:uid('alc')}]);
+    save(); closeModal(true); state.kbTab='codes'; render(); toast('Alarm code saved');
+    return;
+  }
+
+  if(kind==='diagram'){
+    const title=formVal(f,'title');
+    const tag=formVal(f,'tag')||'Other';
+    const summary=formVal(f,'summary');
+    const input=f.querySelector('[name="file"]');
+    const file=input && input.files && input.files[0] ? input.files[0] : null;
+    if(!title){ toast('Give the diagram a title.'); return; }
+    if(!file){ toast('Choose an image to upload.'); return; }
+    if(file.size>10*1024*1024){ toast('That image is over 10 MB. Resize it before adding.'); return; }
+    let products=$$('[name="products"]:checked', f).map(x=>x.value);
+    if(products.indexOf('all')>-1 || !products.length) products=['all'];
+    const id=uid('dgc');
+    try{
+      const buf=await file.arrayBuffer();
+      await idbPut('diag:'+id, new Blob([buf], {type:file.type||'image/png'}), IDB_DIAGRAMS);
+    }catch(err){
+      toast('Could not store the image — browser storage may be full or blocked.');
+      return;
+    }
+    DB.diagrams.unshift({id:id, title:title, tag:tag, products:products, summary:summary,
+      size:file.size, at:Date.now(), custom:true});
+    save(); closeModal(true); state.kbTab='diagrams'; render(); toast('Diagram saved');
     return;
   }
 
