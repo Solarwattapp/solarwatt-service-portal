@@ -514,13 +514,13 @@ textarea.inp{height:auto;min-height:76px;padding:9px 10px;resize:vertical;line-h
 <header class="bar">
   <div class="bar-in">
     <a class="brand" href="#/dashboard">
-      <span class="mark">
+      <span class="mark" id="brandMark">
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
           <rect x="0" y="0" width="24" height="24" rx="5" fill="#0B5754"></rect>
           <path d="M3.8 13h3.6l2-4.6 3 9 2.4-5.6 1.6 1.2h3.8" stroke="#fff" stroke-width="1.9" fill="none" stroke-linecap="round"></path>
         </svg>
       </span>
-      <span class="brand-t"><b>SOLARWATT</b><i>SERVICE</i></span>
+      <span class="brand-t" id="brandText"><b>SOLARWATT</b><i>SERVICE</i></span>
     </a>
     <div class="bar-act">
       <label class="gsearch" for="gsearch">
@@ -567,6 +567,74 @@ const DB = {
   installers:[], cases:[], enquiries:[], docs:[], quickReplies:[],
   serviceAgents:[], serviceJobs:[]
 };
+
+/* ---------- tool name + logo (set in Data → Tool branding) ---------- */
+const DEFAULT_APP_NAME = 'SOLARWATT Service Portal';
+const DEFAULT_MARK_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="0" y="0" width="24" height="24" rx="5" fill="#0B5754"></rect><path d="M3.8 13h3.6l2-4.6 3 9 2.4-5.6 1.6 1.2h3.8" stroke="#fff" stroke-width="1.9" fill="none" stroke-linecap="round"></path></svg>';
+function appName(){
+  const n=String((DB.settings && DB.settings.appName) || '').replace(/\s+/g,' ').trim();
+  return n || DEFAULT_APP_NAME;
+}
+function brandTextHTML(name){
+  const n=String(name||DEFAULT_APP_NAME).trim();
+  const parts=n.split(/\s+/);
+  if(parts.length>1){
+    return '<b>'+esc(parts[0])+'</b><i>'+esc(parts.slice(1).join(' '))+'</i>';
+  }
+  return '<b>'+esc(n)+'</b>';
+}
+function applyBranding(){
+  const n=appName();
+  try{ document.title=n; }catch(e){}
+  const apple=document.querySelector('meta[name="apple-mobile-web-app-title"]');
+  if(apple) apple.setAttribute('content', n);
+  const appMeta=document.querySelector('meta[name="application-name"]');
+  if(appMeta) appMeta.setAttribute('content', n);
+  const t=document.getElementById('brandText');
+  if(t) t.innerHTML=brandTextHTML(n);
+  const mk=document.getElementById('brandMark');
+  if(mk){
+    const logo=DB.settings && DB.settings.logo;
+    mk.innerHTML=logo? '<img src="'+esc(logo)+'" alt="">' : DEFAULT_MARK_SVG;
+  }
+}
+/* photos straight off a phone are megabytes — shrink to 256px before storing */
+function shrinkLogo(file, done){
+  const fr=new FileReader();
+  fr.onload=()=>{
+    try{
+      const img=new Image();
+      img.onload=()=>{
+        try{
+          const max=256;
+          const k=Math.min(1, max/Math.max(img.width||max, img.height||max));
+          const w=Math.max(1, Math.round((img.width||max)*k)), h=Math.max(1, Math.round((img.height||max)*k));
+          const cv=document.createElement('canvas');
+          cv.width=w; cv.height=h;
+          const cx=cv.getContext('2d');
+          cx.drawImage(img,0,0,w,h);
+          done(cv.toDataURL('image/png'));
+        }catch(err){ done(String(fr.result||'')); }
+      };
+      img.onerror=()=> done(String(fr.result||''));
+      img.src=String(fr.result||'');
+    }catch(err){ done(String(fr.result||'')); }
+  };
+  fr.onerror=()=> done('');
+  fr.readAsDataURL(file);
+}
+function setLogo(dataUrl){
+  if(dataUrl && dataUrl.length > 900000){ toast('That image is too large — try a smaller file'); return; }
+  if(dataUrl) DB.settings.logo=dataUrl; else delete DB.settings.logo;
+  save(); applyBranding(); render();
+  toast(dataUrl? 'Logo updated' : 'Logo removed');
+}
+function setAppName(v){
+  const n=String(v||'').replace(/\s+/g,' ').trim();
+  if(!n){ delete DB.settings.appName; } else { DB.settings.appName=n; }
+  save(); applyBranding(); render();
+  toast(n? 'Tool renamed to '+n : 'Name back to '+DEFAULT_APP_NAME);
+}
 
 /* ---------- storage ---------- */
 function save(){
