@@ -51,6 +51,7 @@ input,select,textarea{font:inherit;color:inherit}
 }
 .brand{grid-area:brand;display:flex;align-items:center;gap:9px;min-width:0}
 .mark{width:26px;height:26px;flex:none;display:grid;place-items:center}
+.mark img{width:26px;height:26px;object-fit:contain;border-radius:5px;display:block}
 .brand-t{display:flex;flex-direction:column;line-height:1.1;min-width:0}
 .brand-t b{font-family:var(--d);font-size:15px;font-weight:700;letter-spacing:-.02em}
 .brand-t i{font-style:normal;font-size:10.5px;color:var(--ink3);letter-spacing:.08em}
@@ -680,6 +681,9 @@ function normalizeDB(){
     s.sla[p]=Array.isArray(v)? [Number(v[0])||slaDef[p][0], Number(v[1])||slaDef[p][1]] : slaDef[p].slice();
   });
   s.team=Array.isArray(s.team)? s.team.filter(Boolean):[];
+  if(s.appName!==undefined) s.appName=String(s.appName||'').replace(/\s+/g,' ').trim();
+  if(!s.appName) delete s.appName;
+  if(s.logo!==undefined && !String(s.logo||'').startsWith('data:image/')) delete s.logo;
   s.seqC=Number(s.seqC)||0;
   s.seqE=Number(s.seqE)||0;
   s.seqJ=Number(s.seqJ)||0;
@@ -913,7 +917,7 @@ async function writeBackup(manual){
     return false;
   }
   let payload;
-  try{ payload=JSON.stringify({exported:new Date().toISOString(), app:'SOLARWATT Service Portal', auto:true, data:DB}); }
+  try{ payload=JSON.stringify({exported:new Date().toISOString(), app:appName(), auto:true, data:DB}); }
   catch(e){ return false; }
   const write=async(name)=>{
     const f=await h.getFileHandle(name,{create:true});
@@ -4234,7 +4238,7 @@ function viewReports(){
   const enqAvg=enq.length? Math.round(enq.reduce((s,e)=>s+(Number(e.mins)||0),0)/enq.length) : 0;
 
   return ''+
-  '<div class="pg-head"><div><h1>Reports</h1><p class="sub">'+esc(period)+' · '+days+' days · '+cases.length+' cases opened · '+closed.length+' resolved</p></div>'+
+  '<div class="pg-head"><div><h1>Reports</h1><p class="sub">'+esc(appName())+' · '+esc(period)+' · '+days+' days · '+cases.length+' cases opened · '+closed.length+' resolved</p></div>'+
     '<div class="pg-actions"><button class="btn" data-act="printReport">Print / PDF</button><button class="btn btn-p" data-act="exportReport">Export CSV</button></div></div>'+
 
   '<div class="filterbar">'+
@@ -4333,6 +4337,21 @@ function viewData(){
     '<div class="pg-actions"><button class="btn" data-act="exportJSON">Export JSON</button><button class="btn btn-p" data-act="newCase">New case</button></div></div>'+
 
   '<div class="notice" style="margin-bottom:12px"><div class="grow"><b>No server, no account.</b> This portal keeps its data in this browser profile and writes a backup file only when you choose a folder. Clearing browser data, or opening the file in another browser, starts from empty — export a JSON copy before you switch machines.</div></div>'+
+
+  '<div class="card" style="margin-bottom:12px"><div class="card-h"><h2>Tool name &amp; logo</h2><span class="hint">header + browser tab</span></div><div class="card-b">'+
+    '<div class="field" style="margin:0 0 12px"><label for="appNameInp">Name of this tool</label>'+
+      '<input class="inp" id="appNameInp" data-role="appName" value="'+esc(appName())+'" placeholder="'+esc(DEFAULT_APP_NAME)+'" maxlength="40">'+
+      '<div style="font-size:11px;color:var(--ink3);margin-top:3px">Press Tab or click away to apply. Blank puts back '+esc(DEFAULT_APP_NAME)+'.</div></div>'+
+    '<div class="field" style="margin:0"><label>Logo</label>'+
+      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'+
+        '<span class="mark" style="width:42px;height:42px;border:1px solid var(--line);border-radius:8px">'+
+          (DB.settings.logo? '<img src="'+esc(DB.settings.logo)+'" alt="" style="width:38px;height:38px;object-fit:contain">' : DEFAULT_MARK_SVG)+'</span>'+
+        '<button type="button" class="btn btn-sm" data-act="pickLogo">'+(DB.settings.logo? 'Change logo':'Upload logo')+'</button>'+
+        (DB.settings.logo? '<button type="button" class="btn btn-sm btn-d" data-act="clearLogo">Remove</button>':'')+
+        '<span style="font-size:11px;color:var(--ink3);flex:1;min-width:170px">Any PNG, JPG or SVG. Shrunk to 256px and stored in this browser, so it travels inside your backup file.</span>'+
+      '</div></div>'+
+    '<input type="file" id="logoFile" accept="image/*" data-role="logoFile" style="display:none">'+
+  '</div></div>'+
 
   '<div class="kpis">'+
     kpi('Cases', String(DB.cases.length), DB.cases.filter(c=>c.stage!=='Closed').length+' open')+
@@ -5416,6 +5435,8 @@ const ACT={
   printReport(){ window.print(); },
   exportReport(){ exportReportCSV(); },
   snapshot(){ takeSnapshot('manual'); toast('Snapshot taken'); render(); },
+  pickLogo(){ const f=document.getElementById('logoFile'); if(f) f.click(); },
+  clearLogo(){ setLogo(''); },
   restoreSnap(t){ restoreSnap(t.dataset.id); },
   backupNow(){ writeBackup(true); },
   restoreLatest(){ restoreLatest(); },
@@ -5435,20 +5456,27 @@ const ACT={
   resetAll(){
     if(!confirm('Reset to a blank workspace?\n\nCases, enquiries and installers are removed, and SLA settings return to their defaults. A snapshot is taken first.')) return;
     takeSnapshot('manual');
+    const keepBrand={};
+    if(DB.settings.appName) keepBrand.appName=DB.settings.appName;
+    if(DB.settings.logo) keepBrand.logo=DB.settings.logo;
     DB.cases=[]; DB.enquiries=[]; DB.installers=[];
     DB.serviceAgents=[]; DB.serviceJobs=[];
     DB.settings={currency:'AUD', sla:{P1:[4,48],P2:[8,120],P3:[24,336]},
       team:['Ana Duarte','Marcus Reid','Priya Raman','Tobias Lang','Sam Okafor'],
-      sample:false, seqC:0, seqE:0};
-    save(); render(); toast('Workspace reset');
+      sample:false, seqC:0, seqE:0, ...keepBrand};
+    save(); applyBranding(); render(); toast('Workspace reset');
   },
   loadSample(){
     if(DB.cases.length && !confirm('Replace the current cases and enquiries with the sample set?\n\nA snapshot is taken first.')) return;
     takeSnapshot('manual');
     const seed=buildSeed();
     const keepComm=DB.settings && DB.settings.commGroups;
+    const keepBrand={};
+    if(DB.settings && DB.settings.appName) keepBrand.appName=DB.settings.appName;
+    if(DB.settings && DB.settings.logo) keepBrand.logo=DB.settings.logo;
     DB.settings=seed.settings; DB.installers=seed.installers; DB.cases=seed.cases; DB.enquiries=seed.enquiries;
     if(keepComm){ DB.settings.commGroups=keepComm; }
+    Object.assign(DB.settings, keepBrand);
     save(); render(); toast('Sample data loaded');
   }
 };
@@ -6113,6 +6141,13 @@ document.addEventListener('change', function(e){
   if(el.id==='importFile'){ importFile(el); return; }
   if(modalOpen && el.closest && el.closest('#modal-root form[data-form]')) queueDraft();
   const role=el.dataset? el.dataset.role : '';
+  if(role==='appName'){ setAppName(el.value); return; }
+  if(role==='logoFile'){
+    const f=el.files && el.files[0];
+    if(f) shrinkLogo(f, setLogo);
+    el.value='';
+    return;
+  }
   if(!role) return;
   const map={
     caseStage:'caseStage', caseKind:'caseKind', caseIns:'caseIns', caseWarranty:'caseWarranty',
@@ -6331,7 +6366,7 @@ function exportReportCSV(){
   const period=fmtISO(from)+' – '+fmtISO(to);
   const avg=closed.length? Math.round(closed.reduce((s,c)=>s+(c.resolvedAt-c.openedAt),0)/closed.length/86400000*10)/10 : 0;
   const met=closed.filter(c=>slaState(c).resOK===true).length;
-  const head=['SOLARWATT service report',''];
+  const head=[appName()+' service report',''];
   const rows=[
     head,
     ['Period',period],
@@ -6348,7 +6383,7 @@ function exportReportCSV(){
 }
 function exportJSON(){
   download('solarwatt-service-'+todayISO()+'.json',
-    JSON.stringify({exported:new Date().toISOString(), app:'SOLARWATT Service Portal', data:DB},null,2),
+    JSON.stringify({exported:new Date().toISOString(), app:appName(), data:DB},null,2),
     'application/json');
   toast('JSON exported');
 }
@@ -6384,6 +6419,7 @@ function boot(){
   }
   seedDocs();
   if(!location.hash) location.hash='#/dashboard';
+  applyBranding();
   render();
   if(typeof initBackup==='function') initBackup();
   setInterval(function(){
